@@ -2,6 +2,7 @@ from datetime import timedelta
 from pathlib import Path
 from dotenv import load_dotenv
 import dj_database_url
+import sentry_sdk
 from django.core.exceptions import ImproperlyConfigured
 import os
 load_dotenv()
@@ -22,6 +23,24 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.getenv("DEBUG") == "True"
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS")
+
+# Off unless SENTRY_DSN is set, so local runs and CI never report anything.
+# The SDK collects cookies, headers (incl. Authorization) and request bodies by
+# default; here that means tokens and transaction data, so all of it is off.
+SENTRY_DSN = os.getenv("SENTRY_DSN")
+if SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment="development" if DEBUG else "production",
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {"request": {"mode": "off"}},
+            "url_query_params": {"mode": "off"},
+            "http_bodies": [],
+            "max_request_body_size": "never",
+        },
+    )
 
 
 # Application definition
