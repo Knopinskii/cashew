@@ -1,0 +1,21 @@
+.git
+.github
+.claude
+.venv
+venv
+**/__pycache__
+**/*.pyc
+
+# Frontend is built and hosted separately; the API image does not need it.
+app
+
+# Secrets and local databases must never be baked into image layers.
+**/.env
+**/.env.*
+!**/.env.example
+**/db.sqlite3
+
+# Deploy files live next to the image, not in it.
+docker-compose*.yml
+Caddyfile
+scripts
