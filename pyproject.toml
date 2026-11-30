@@ -17,3 +17,9 @@ dependencies = [
     "psycopg[binary]>=3.3.6",
     "gunicorn>=26.2.0",
 ]
+
+[tool.ruff]
+extend-exclude = ["**/migrations"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

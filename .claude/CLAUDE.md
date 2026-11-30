@@ -44,11 +44,12 @@ So: hand over the typing, never hand over the decisions.
 Cashew is a personal finance manager.
 
 **Stack (actually in the repo):**
-- Backend: Python 3.13, Django 6, DRF, SQLite, Djoser + SimpleJWT, uv
+- Backend: Python 3.13, Django 6, DRF, PostgreSQL 17, Gunicorn, Djoser + SimpleJWT, uv
 - Frontend: React 19, TypeScript, React Router v7, Tailwind v4, Axios, Zustand, Vite
-- Deploy: none yet
+- Deploy: backend on an UpCloud VPS (London, Ubuntu 26.04, 2 GB) at `api.knopinskii.com` (Docker Compose + Caddy, deployed by hand over SSH); frontend live on Cloudflare at `knopinskii.com`
+- **UpCloud account is still on a TRIAL (7 days from 2026-11-30): click Upgrade before ~2026-12-07 or the server and its disk are deleted.** The first server was deleted exactly this way at the end of its trial.
 
-**Stack (target for MVP):** PostgreSQL, Gunicorn, Sentry, Docker Compose, GitHub Actions, Cloudflare Pages (frontend), VPS + Caddy (backend).
+**Stack (still to add for MVP):** Sentry, GitHub Actions auto-deploy, Cloudflare Pages (frontend).
 Anything else previously listed here (PostHog, Anthropic SDK) is post-MVP — do not assume it exists.
 
 ## Already Done
@@ -85,6 +86,8 @@ Anything else previously listed here (PostHog, Anthropic SDK) is post-MVP — do
 - Postgres running locally in Docker (PR #66) — SQLite is no longer the dev database
 - `api/Dockerfile` — builds and runs (`migrate` then gunicorn); minimal on purpose, see Stage 2 below
 - `docker-compose.yml` — `db` + `api`, `api` waits on `db`'s healthcheck and finds it by service name (`db`), not `localhost`
+- Backend running in production on a VPS (PR #70): `docker-compose.yml` + `docker-compose.prod.yml` (merged with `-f ... -f ...`) run `db`, `api`, `caddy`; Caddy gets TLS for `api.knopinskii.com` and is the only public entry (`api` is bound to `127.0.0.1:8000`); all services `restart: unless-stopped`. Deploy is manual: SSH, `git pull` in `/opt/cashew`, `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. Health check: `/api/core/health/`.
+- CI workflow `.github/workflows/ci.yml` — on PR and push to `main`: `ruff` (E4/E7/E9/F only), `makemigrations --check`, Django tests against Postgres 17, frontend `npm run lint` + `npm run build`
 - Landing page at `/` (PR #69) — pitch, how-it-works, features, stack, roadmap; `PublicRoute` sends a logged-in visitor straight to `/dashboard` instead of showing the pitch. Catch-all `*` route now falls back to `/` instead of `/login`. Starter-template favicon swapped for an actual one (`app/public/favicon.svg`).
 
 ## MVP Definition
@@ -105,7 +108,7 @@ Done when: switching wallet on the Plan page changes the numbers; killing the ba
 - [x] **1.1 `DEBUG` from env** — `os.getenv("DEBUG") == "True"`, sidesteps the `bool("False")` trap on purpose.
 - [x] **1.2 `ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` from env**.
 - [x] **1.3 `SECRET_KEY` fails loudly** when missing (`ImproperlyConfigured`).
-- [ ] **1.4 `.env.example`** — not committed; low priority, revisit before onboarding anyone else.
+- [x] **1.4 `.env.example`** — committed at `api/.env.example`.
 - [x] **1.5 `DATABASES` from `DATABASE_URL`** via `dj-database-url`, SQLite default kept.
 
 ### Stage 2 — Docker + Postgres (~1 day) — mostly done, in progress
@@ -117,13 +120,12 @@ Done when: switching wallet on the Plan page changes the numbers; killing the ba
 
 Done when: `docker compose up` on a clean machine brings up a working API. — verified working end to end (migrate runs, gunicorn serves, `db` resolves by name inside the compose network).
 
-### Stage 3 — Deploy (~1 day) — not started, blocked on Vladimir having a VPS + domain
-- [ ] **3.1 Frontend** — Cloudflare Pages, `VITE_API_URL` env var.
-- [ ] **3.2 Backend on VPS** — compose + Caddy (auto-SSL, saves hours vs nginx).
+### Stage 3 — Deploy (~1 day) — in progress (backend is live; frontend, Sentry, auto-deploy remain)
+- [x] **3.1 Frontend** — live on Cloudflare at `knopinskii.com`; `VITE_API_URL` points at `api.knopinskii.com`.
+- [x] **3.2 Backend on VPS** — compose + Caddy (auto-SSL, saves hours vs nginx). Prod config lives in git as `docker-compose.prod.yml` + `Caddyfile`.
 - [ ] **3.3 Sentry** — both sides, BEFORE daily use starts.
-- [ ] **3.4 GitHub Actions** — one workflow to start: `ruff` + `npm run build` on PR (not `tsc --noEmit` — this repo's `tsconfig.json` is solution-style and `tsc --noEmit` type-checks zero files, so it would pass on a broken build). Manual deploy is fine at first.
+- [~] **3.4 GitHub Actions** — CI written in `.github/workflows/ci.yml` (see Already Done); auto-deploy over SSH is NOT done — it needs a VPS SSH key stored in GitHub Secrets, so anyone with write access to the repo effectively gets access to the server. Decide that on purpose. Original plan: `ruff` + `npm run build` on PR (not `tsc --noEmit` — this repo's `tsconfig.json` is solution-style and `tsc --noEmit` type-checks zero files, so it would pass on a broken build). Manual deploy is fine at first.
 
-3.1/3.3/3.4 need nothing from Vladimir and can start before a server exists; 3.2 cannot.
 
 ### Stage 4 — Minimal polish (~half a day) — ✅ DONE
 - [x] **4.1 Pagination** — `PAGE_SIZE: 50`; frontend follows `next` rather than trusting `results` alone; wallets/categories opted out of pagination since they're bounded by nature.
@@ -139,14 +141,19 @@ Reports page (recharts) · Funds system · OCR receipts via Claude Vision · Ana
 
 Charts are especially tempting — resist. Graphs over three weeks of data are useless; accumulate data first.
 
+## Server notes (new server, 2026-11-30)
+- `archive.ubuntu.com` and `security.ubuntu.com` are unreachable from this UpCloud network; `apt` was pointed at `http://mirrors.edge.kernel.org/ubuntu/` (original saved at `/root/ubuntu.sources.orig` on the server). If `apt update` hangs, that is why.
+- Server `api/.env` is not in git: `SECRET_KEY` (generated on the server), `DEBUG=False`, `ALLOWED_HOSTS=api.knopinskii.com`, `CORS_ALLOWED_ORIGINS=https://knopinskii.com`, `DATABASE_URL`. Recreate it from `api/.env.example` on any new server.
+- Cloudflare DNS record `api` must be "DNS only" (grey cloud) so Caddy can get its own certificate.
+
 ## Known Issues (not blocking MVP)
-- **No database backups.** Real transaction data lives in one Docker volume (`cashew_pgdata`) on one VPS with zero copies anywhere else — a disk failure, a provider outage, or one careless `docker volume rm` and months of tracked spending are gone for good. This is a bigger real-world risk than most of the security items below; fix before the others. A daily `pg_dump` via cron pushed to S3/Backblaze is enough at this scale, ~1 hour.
+- **No database backups — and this already cost us once.** On 2026-11-30 UpCloud deleted the first server when its trial ended; the Postgres volume went with it (only test data, luckily). The new server was rebuilt from git in an evening because the compose files and Caddyfile are committed — the `.env` and the data are the parts that are not. Fix before real data goes in. Real transaction data lives in one Docker volume (`cashew_pgdata`) on one VPS with zero copies anywhere else — a disk failure, a provider outage, or one careless `docker volume rm` and months of tracked spending are gone for good. This is a bigger real-world risk than most of the security items below; fix before the others. A daily `pg_dump` via cron pushed to S3/Backblaze is enough at this scale, ~1 hour.
 - localStorage token is XSS-vulnerable — planned fix is post-deploy: CSP first (biggest payoff, blocks exfiltration even if a script runs), then refresh-token rotation, then `npm ci`/`npm audit` in CI. httpOnly cookies are a bigger rewrite (CSRF, new auth flow) and stay post-MVP.
 - No 404 page — any unmatched route silently falls back to `/` (`App.tsx`, the catch-all `*` route) instead of showing an error. Better than the old redirect-to-`/login` behavior, but a typo'd URL still gives no signal that the route doesn't exist.
 - Django admin exposes `Income` and `Transaction` with no owner filter (`finance/admin.py`) — a superuser sees every user's transactions in one flat list. Harmless with one user; fix before a second one exists — either unregister both models or scope the admin queryset to the logged-in user.
 - No production security headers — `manage.py check --deploy` has never been run against this settings file. Missing at minimum: `SECURE_HSTS_SECONDS`, `SECURE_CONTENT_TYPE_NOSNIFF`, `X_FRAME_OPTIONS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`. ~15 minutes, do it once `DEBUG=False` is actually live.
 - No rate limiting on login — DRF has no throttle classes configured, so a brute-force pass at `/api/auth/jwt/create/` is unbounded. `django-ratelimit` or DRF's built-in `AnonRateThrottle` would cover it.
-- No uptime monitoring — `core/views.py` already has a `health/` endpoint, but nothing polls it. A free UptimeRobot check against `api.knopinskii.com/health/` would mean finding out about an outage before a user does, ~15 minutes.
+- No uptime monitoring — the 2026-11-30 outage was only noticed by accident; a poll would have caught it.  `core/views.py` already has a `health/` endpoint, but nothing polls it. A free UptimeRobot check against `api.knopinskii.com/api/core/health/` would mean finding out about an outage before a user does, ~15 minutes.
 - No React error boundary — an uncaught render error blanks the whole page with no explanation. Different failure mode from the try/catch already covering API calls; this one is about a crash in rendering itself.
 - No meta description or Open Graph tags on the landing page (`app/index.html` has only `charset` and `viewport`) — a link to knopinskii.com shared in a chat shows no title, description, or preview image.
 
