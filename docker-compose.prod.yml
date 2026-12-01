@@ -6,6 +6,10 @@ services:
     restart: unless-stopped
     ports: !override
       - "127.0.0.1:8000:8000"
+    volumes:
+      # Secret files (the Enable Banking private key) live outside the repo on
+      # the server and are mounted read-only; see ENABLE_BANKING_KEY_PATH.
+      - /opt/cashew-secrets:/run/secrets:ro
 
   caddy:
     image: caddy:2
