@@ -97,6 +97,12 @@ REST_FRAMEWORK = {
     # month of data and times out after a year of it.
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 50,
+    # Per client address. Five a minute is invisible to a person mistyping a
+    # password and useless to a script guessing thousands.
+    'DEFAULT_THROTTLE_RATES': {'login': '5/min'},
+    # Behind Caddy every request arrives from Caddy's address; one proxy means
+    # "trust the last X-Forwarded-For entry", which is the real client.
+    'NUM_PROXIES': 1,
 }
 
 SIMPLE_JWT = {

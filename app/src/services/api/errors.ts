@@ -18,6 +18,7 @@ export function describeError(error: unknown, fallback: string): string {
   const { status, data } = error.response;
 
   if (status >= 500) return "The server failed to handle this. Try again.";
+  if (status === 429) return "Too many attempts. Wait a minute and try again.";
   if (status === 404) return "This record no longer exists.";
   if (status === 403) return "You do not have access to this.";
 

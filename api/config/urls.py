@@ -1,7 +1,10 @@
 from django.contrib import admin
 from django.urls import path, include
+from users.views import LoginView
 
 urlpatterns = [
+    # Before djoser's jwt include: first match wins, so this one is the login.
+    path('api/auth/jwt/create/', LoginView.as_view()),
     path("admin/", admin.site.urls),
     path('api/finance/', include('finance.urls')),
     path('api/users/', include('users.urls')),
