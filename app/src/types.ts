@@ -128,3 +128,33 @@ export interface Stats {
   monthly_limit: number | null;
   spent: number;
 }
+
+export interface BankAccount {
+  id: string;
+  name: string;
+  currency: string;
+  wallet: string | null;
+  last_synced_at: string | null;
+}
+
+export interface BankConnection {
+  id: string;
+  aspsp_name: string;
+  aspsp_country: string;
+  valid_until: string;
+  status: "active" | "expired";
+  accounts: BankAccount[];
+}
+
+export interface BankTransaction {
+  id: string;
+  account: string;
+  booked_on: string;
+  amount: string;
+  currency: string;
+  direction: "in" | "out";
+  counterparty: string;
+  description: string;
+  mcc: string;
+  status: "pending" | "accepted" | "ignored";
+}
