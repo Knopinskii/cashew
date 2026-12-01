@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, Input } from "../components/ui";
 import { useNavigate, Link } from "react-router-dom";
 import { login } from "../services/api/auth.api";
-import { setTokens } from "../services/api/tokens";
+import { signIn } from "../services/api/session";
 import { describeError } from "../services/api/errors";
 import axios from "axios";
 
@@ -17,7 +17,7 @@ export default function Login() {
     e.preventDefault();
     try {
       const response = await login({ email, password });
-      setTokens(response.access, response.refresh);
+      signIn(response.access);
       navigate("/dashboard");
     } catch (err) {
       // Only a 401 means the credentials are wrong. A dead server or a 500

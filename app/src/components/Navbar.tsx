@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "./ui";
 import { getWallets } from "../services/api/wallet.api";
 import { useWalletStore } from "../store/useWalletStore";
-import { clearTokens } from "../services/api/tokens";
+import { signOut } from "../services/api/session";
 
 const navItems = [
   { label: "Transactions", short: "List", path: "/dashboard" },
@@ -61,8 +61,8 @@ export default function Navbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  function handleLogout() {
-    clearTokens();
+  async function handleLogout() {
+    await signOut();
     navigate("/login");
   }
 
