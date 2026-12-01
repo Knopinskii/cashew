@@ -374,3 +374,19 @@ class DefaultWalletTests(TestCase):
         )
 
         self.assertEqual(ExpenseCategory.objects.filter(user=user).count(), 0)
+
+
+class AdminExposureTests(TestCase):
+    """The stock admin shows every user's rows in one list. Registering a finance
+    model without an owner filter would quietly undo the isolation tests above."""
+
+    def test_no_finance_model_is_in_the_admin(self):
+        from django.apps import apps
+        from django.contrib import admin
+
+        leaked = [
+            model.__name__
+            for model in apps.get_app_config("finance").get_models()
+            if admin.site.is_registered(model)
+        ]
+        self.assertEqual(leaked, [], "finance models must not be in the admin")
