@@ -219,7 +219,21 @@ export default function Landing() {
         </div>
       </div>
 
-      <div className="pb-16" />
+      <div className="pb-16 text-center">
+        <Link
+          to="/privacy"
+          className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+        >
+          Privacy policy
+        </Link>
+        <span className="text-stone-300 mx-2">·</span>
+        <Link
+          to="/terms"
+          className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+        >
+          Terms of use
+        </Link>
+      </div>
     </div>
   );
 }
