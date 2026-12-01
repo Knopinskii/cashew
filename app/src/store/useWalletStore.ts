@@ -30,6 +30,23 @@ export const useWalletStore = create<WalletStore>()(
     }),
     {
       name: "wallet-store",
+      // The period is not remembered: every visit starts on the current
+      // month. Persisting it left the app stuck on whichever month was open
+      // last, so a new month began on last month's numbers.
+      partialize: (state) => ({
+        activeWallet: state.activeWallet,
+        wallets: state.wallets,
+      }),
+      // partialize alone is not enough: what is already stored in browsers
+      // still holds month and year, and the default merge would apply them.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<WalletStore>;
+        return {
+          ...current,
+          activeWallet: saved.activeWallet ?? current.activeWallet,
+          wallets: saved.wallets ?? current.wallets,
+        };
+      },
     }
   )
 );
