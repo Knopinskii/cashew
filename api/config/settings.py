@@ -43,6 +43,11 @@ SILENCED_SYSTEM_CHECKS = [
     "security.W021",  # HSTS preload list: effectively permanent, not worth it here
 ]
 
+# Enable Banking: the application id and the path to its private key (a .pem
+# file kept on the server, never in the repo). Banking calls fail loudly if unset.
+ENABLE_BANKING_APP_ID = os.getenv("ENABLE_BANKING_APP_ID")
+ENABLE_BANKING_KEY_PATH = os.getenv("ENABLE_BANKING_KEY_PATH")
+
 # Off unless SENTRY_DSN is set, so local runs and CI never report anything.
 # The SDK collects cookies, headers (incl. Authorization) and request bodies by
 # default; here that means tokens and transaction data, so all of it is off.
@@ -78,6 +83,7 @@ INSTALLED_APPS = [
     # local
     "users",
     "finance",
+    "banking",
     'core',
     # auth
     'djoser',
