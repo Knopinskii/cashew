@@ -9,6 +9,7 @@ const navItems = [
   { label: "Transactions", short: "List", path: "/dashboard" },
   { label: "Report", short: "Report", path: "/report" },
   { label: "Plan", short: "Plan", path: "/plan" },
+  { label: "Inbox", short: "Inbox", path: "/inbox" },
   { label: "Settings", short: "Settings", path: "/settings" },
 ];
 
