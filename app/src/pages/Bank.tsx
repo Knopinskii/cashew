@@ -198,7 +198,11 @@ export default function Bank() {
                             onChange={(e) => chooseWallet(a.id, e.target.value)}
                           >
                             <option value="">Not chosen</option>
-                            {wallets.map((w) => (
+                            {wallets
+                              .filter(
+                                (w) => !a.currency || w.currency === a.currency,
+                              )
+                              .map((w) => (
                               <option key={w.id} value={w.id}>
                                 {w.name}
                               </option>
