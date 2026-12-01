@@ -26,6 +26,11 @@ ALLOWED_HOSTS = env_list("ALLOWED_HOSTS")
 
 # Only on the server: local development runs on plain http://localhost.
 if not DEBUG:
+    # Caddy terminates TLS and talks plain http to Django, so without this
+    # Django never sees a "secure" request and sends no HSTS header at all.
+    # Safe to trust: the api container only listens on 127.0.0.1, so Caddy
+    # is the only thing that can set this header.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     # An hour on purpose. Browsers remember HSTS for this long, so a mistake
     # fixes itself quickly; raise it (a day, then a year) once it has proven fine.
     SECURE_HSTS_SECONDS = 3600
