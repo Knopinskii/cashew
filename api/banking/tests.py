@@ -231,6 +231,22 @@ class BankingApiTests(TestCase):
         bad = self.client.patch(f"/api/banking/accounts/{self.account.pk}/", {"wallet": str(theirs.pk)})
         self.assertEqual(bad.status_code, 400)
 
+    def test_a_wallet_in_another_currency_is_refused(self):
+        BankAccount.objects.update(currency="EUR")
+        dollars = Wallet.objects.create(user=self.me, name="Dollars", currency="USD")
+        refused = self.client.patch(f"/api/banking/accounts/{self.account.pk}/", {"wallet": str(dollars.pk)})
+        self.assertEqual(refused.status_code, 400)
+        accepted = self.client.patch(f"/api/banking/accounts/{self.account.pk}/", {"wallet": str(self.wallet.pk)})
+        self.assertEqual(accepted.status_code, 200)
+
+    def test_accepting_a_row_into_a_wallet_of_another_currency_is_refused(self):
+        # The account's own currency may be unknown at connect time, so the
+        # check is repeated against each transaction.
+        Wallet.objects.filter(pk=self.wallet.pk).update(currency="USD")
+        response = self.client.post(f"/api/banking/inbox/{self.out.pk}/accept/", {"category": str(self.food.pk)})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Transaction.objects.count(), 0)
+
     def test_someone_elses_account_does_not_exist_for_me(self):
         self.assertEqual(self.stranger_client.patch(f"/api/banking/accounts/{self.account.pk}/", {"wallet": None}, format="json").status_code, 404)
         self.assertEqual(self.stranger_client.post(f"/api/banking/accounts/{self.account.pk}/sync/").status_code, 404)

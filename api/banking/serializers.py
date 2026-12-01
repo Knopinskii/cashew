@@ -10,8 +10,17 @@ class BankAccountSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "name", "currency", "last_synced_at"]
 
     def validate_wallet(self, wallet):
-        if wallet is not None and wallet.user_id != self.context["request"].user.id:
+        if wallet is None:
+            return wallet
+        if wallet.user_id != self.context["request"].user.id:
             raise serializers.ValidationError("Invalid wallet.")
+        # Amounts are stored without a currency, so a USD account feeding a EUR
+        # wallet would silently add dollars to euros.
+        currency = self.instance.currency
+        if currency and wallet.currency != currency:
+            raise serializers.ValidationError(
+                f"This account is in {currency}; choose a {currency} wallet."
+            )
         return wallet
 
 

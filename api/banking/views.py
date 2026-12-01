@@ -190,6 +190,15 @@ class AcceptView(APIView):
                 {"detail": "Choose a wallet for this bank account first."}, status=400
             )
 
+        if row.currency != wallet.currency:
+            return Response(
+                {
+                    "detail": f"This transaction is in {row.currency} but the wallet is in "
+                    f"{wallet.currency}. Choose a {row.currency} wallet for the account."
+                },
+                status=400,
+            )
+
         outgoing = row.direction == BankTransaction.OUT
         categories = ExpenseCategory if outgoing else IncomeCategory
         category = categories.objects.filter(
