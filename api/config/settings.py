@@ -24,6 +24,20 @@ DEBUG = os.getenv("DEBUG") == "True"
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS")
 
+# Only on the server: local development runs on plain http://localhost.
+if not DEBUG:
+    # An hour on purpose. Browsers remember HSTS for this long, so a mistake
+    # fixes itself quickly; raise it (a day, then a year) once it has proven fine.
+    SECURE_HSTS_SECONDS = 3600
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+SILENCED_SYSTEM_CHECKS = [
+    "security.W008",  # Caddy already redirects http to https before Django sees it
+    "security.W005",  # HSTS for subdomains: nothing to protect, and hard to undo
+    "security.W021",  # HSTS preload list: effectively permanent, not worth it here
+]
+
 # Off unless SENTRY_DSN is set, so local runs and CI never report anything.
 # The SDK collects cookies, headers (incl. Authorization) and request bodies by
 # default; here that means tokens and transaction data, so all of it is off.
