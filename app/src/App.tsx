@@ -1,4 +1,7 @@
+import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { useAuthStore } from "./store/useAuthStore";
+import { restoreSession } from "./services/api/session";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -11,25 +14,35 @@ import Bank from "./pages/Bank";
 import BankCallback from "./pages/BankCallback";
 import Inbox from "./pages/Inbox";
 
-function ProtectedRoute({ element }: { element: React.ReactElement }) {
-  return localStorage.getItem("token") ? (
-    element
-  ) : (
-    <Navigate to="/login" replace />
+// A returning visitor's session is restored from the cookie before anything
+// that needs a login is shown; until then there is nothing to decide yet.
+function SessionLoading() {
+  return (
+    <div className="min-h-screen bg-stone-50 flex items-center justify-center">
+      <p className="text-sm text-stone-400">Loading…</p>
+    </div>
   );
+}
+
+function ProtectedRoute({ element }: { element: React.ReactElement }) {
+  const status = useAuthStore((s) => s.status);
+  if (status === "loading") return <SessionLoading />;
+  return status === "in" ? element : <Navigate to="/login" replace />;
 }
 
 // The inverse of ProtectedRoute: a logged-in visitor hitting "/" should land
 // on their data, not read a pitch for an app they already use every day.
 function PublicRoute({ element }: { element: React.ReactElement }) {
-  return localStorage.getItem("token") ? (
-    <Navigate to="/dashboard" replace />
-  ) : (
-    element
-  );
+  const status = useAuthStore((s) => s.status);
+  if (status === "loading") return <SessionLoading />;
+  return status === "in" ? <Navigate to="/dashboard" replace /> : element;
 }
 
 function AppRoutes() {
+  useEffect(() => {
+    restoreSession();
+  }, []);
+
   return (
     <Routes>
       <Route path="/" element={<PublicRoute element={<Landing />} />} />

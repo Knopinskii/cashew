@@ -170,27 +170,23 @@ class RefreshTokenTests(TestCase):
         self.client = APIClient()
 
     def test_refresh_returns_a_working_access_token(self):
-        pair = self.client.post(
+        login = self.client.post(
             "/api/auth/jwt/create/",
             {"email": self.user.email, "password": self.password},
-        ).json()
-        self.assertIn("refresh", pair, "login must hand back a refresh token")
-
-        refreshed = self.client.post(
-            "/api/auth/jwt/refresh/", {"refresh": pair["refresh"]}
         )
+        self.assertIn("refresh", login.cookies, "login must set the refresh cookie")
+
+        refreshed = self.client.post("/api/auth/jwt/refresh/")
         self.assertEqual(refreshed.status_code, 200)
         access = refreshed.json()["access"]
-        self.assertNotEqual(access, pair["access"])
+        self.assertNotEqual(access, login.json()["access"])
 
         self.client.credentials(HTTP_AUTHORIZATION=f"JWT {access}")
         self.assertEqual(self.client.get("/api/finance/report/").status_code, 200)
 
-    def test_a_junk_refresh_token_is_rejected(self):
-        response = self.client.post(
-            "/api/auth/jwt/refresh/", {"refresh": "not.a.token"}
-        )
-        self.assertEqual(response.status_code, 401)
+    def test_a_junk_refresh_cookie_is_rejected(self):
+        self.client.cookies["refresh"] = "not.a.token"
+        self.assertEqual(self.client.post("/api/auth/jwt/refresh/").status_code, 401)
 
     def test_refresh_outlives_access(self):
         # The whole point of the pair: access is short lived, refresh carries

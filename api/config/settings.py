@@ -90,6 +90,7 @@ INSTALLED_APPS = [
     # auth
     'djoser',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
 
 
 ]
@@ -121,6 +122,11 @@ SIMPLE_JWT = {
     # is what keeps the user signed in, which is why it outlives it by a month.
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=1),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
+    # Every refresh hands out a new refresh token and burns the old one, so a
+    # copy of the cookie that leaks is useful until the real owner next opens
+    # the app, not for the full thirty days.
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
 }
 
 DJOSER = {
@@ -131,6 +137,10 @@ DJOSER = {
 AUTH_USER_MODEL = 'users.User'
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")
+# The refresh token travels in a cookie, which the browser only sends with
+# cross-origin requests when the server allows credentials. That is safe with an
+# explicit origin list (never "*") like the one above.
+CORS_ALLOW_CREDENTIALS = True
 
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",

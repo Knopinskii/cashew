@@ -83,8 +83,8 @@ export interface LoginRequest {
 }
 
 export interface LoginResponse {
+  // The refresh token is an HttpOnly cookie and never appears in the body.
   access: string;
-  refresh: string;
 }
 
 export interface CreateIncomeRequest {
