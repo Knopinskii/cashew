@@ -47,6 +47,8 @@ SILENCED_SYSTEM_CHECKS = [
 # file kept on the server, never in the repo). Banking calls fail loudly if unset.
 ENABLE_BANKING_APP_ID = os.getenv("ENABLE_BANKING_APP_ID")
 ENABLE_BANKING_KEY_PATH = os.getenv("ENABLE_BANKING_KEY_PATH")
+# Where the bank sends the user back to; must be whitelisted in the Control Panel.
+BANK_REDIRECT_URL = os.getenv("BANK_REDIRECT_URL", "http://localhost:5173/bank/callback")
 
 # Off unless SENTRY_DSN is set, so local runs and CI never report anything.
 # The SDK collects cookies, headers (incl. Authorization) and request bodies by

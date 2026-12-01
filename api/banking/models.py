@@ -72,8 +72,13 @@ class BankTransaction(BaseModel):
     # ISO 18245 merchant category code, when the bank provides one.
     mcc = models.CharField(max_length=8, blank=True, default="")
     status = models.CharField(max_length=10, choices=STATUSES, default=PENDING)
+    # Set when accepted: an outgoing row becomes a Transaction, an incoming
+    # one becomes an Income. Never both.
     transaction = models.OneToOneField(
         "finance.Transaction", null=True, blank=True, on_delete=models.SET_NULL
+    )
+    income = models.OneToOneField(
+        "finance.Income", null=True, blank=True, on_delete=models.SET_NULL
     )
 
     class Meta:

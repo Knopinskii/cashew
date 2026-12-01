@@ -7,10 +7,13 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
-from banking import client, services
+from banking import client, services, views
 from banking.models import BankAccount, BankConnection, BankTransaction
+from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction, Wallet
 
 User = get_user_model()
 
@@ -140,3 +143,168 @@ class ClientTests(TestCase):
         ):
             with self.assertRaises(client.BankingError):
                 client.list_banks("FI")
+
+
+class BankingApiTests(TestCase):
+    def setUp(self):
+        self.me = User.objects.create_user(username="me", email="me@example.com", password="x")
+        self.stranger = User.objects.create_user(username="other", email="o@example.com", password="x")
+
+        self.wallet = Wallet.objects.create(user=self.me, name="Main")
+        self.food = ExpenseCategory.objects.create(user=self.me, name="Food")
+        self.salary = IncomeCategory.objects.create(user=self.me, name="Salary")
+
+        connection = BankConnection.objects.create(
+            user=self.me,
+            aspsp_name="Mock ASPSP",
+            aspsp_country="FI",
+            session_id="s-1",
+            valid_until="2099-01-01T00:00:00Z",
+        )
+        self.account = BankAccount.objects.create(connection=connection, uid="a-1", wallet=self.wallet)
+        self.out = BankTransaction.objects.create(
+            account=self.account, external_id="e1", booked_on="2026-11-20", amount="12.50",
+            currency="EUR", direction="out", counterparty="K-Market Kamppi Helsinki Finland",
+        )
+        self.incoming = BankTransaction.objects.create(
+            account=self.account, external_id="e2", booked_on="2026-11-25", amount="2000",
+            currency="EUR", direction="in", counterparty="Employer",
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+        self.stranger_client = APIClient()
+        self.stranger_client.force_authenticate(self.stranger)
+
+    # --- connecting a bank -------------------------------------------------
+
+    def test_connect_returns_the_bank_url_and_signs_a_state_for_this_user(self):
+        with mock.patch("banking.client.start_auth", return_value={"url": "https://bank/login"}) as start:
+            response = self.client.post("/api/banking/connect/", {"bank_name": "Mock ASPSP", "country": "fi"})
+        self.assertEqual(response.json(), {"url": "https://bank/login"})
+        state = start.call_args.args[3]
+        self.assertEqual(signing.loads(state, salt=views.STATE_SALT)["user"], str(self.me.pk))
+
+    def session_reply(self):
+        return {
+            "session_id": "s-new",
+            "access": {"valid_until": "2027-02-01T00:00:00Z"},
+            "accounts": [{"uid": "acc-9", "name": "Everyday", "currency": "EUR"}],
+        }
+
+    def state_for(self, user):
+        return signing.dumps({"user": str(user.pk), "bank": "Mock ASPSP", "country": "FI"}, salt=views.STATE_SALT)
+
+    def test_the_callback_stores_the_connection_and_its_accounts(self):
+        with mock.patch("banking.client.create_session", return_value=self.session_reply()):
+            response = self.client.post("/api/banking/callback/", {"code": "c", "state": self.state_for(self.me)})
+        self.assertEqual(response.status_code, 201)
+        connection = BankConnection.objects.get(session_id="s-new")
+        self.assertEqual((connection.user, connection.aspsp_name), (self.me, "Mock ASPSP"))
+        self.assertEqual(connection.accounts.get().uid, "acc-9")
+
+    def test_a_state_made_for_someone_else_is_rejected(self):
+        with mock.patch("banking.client.create_session") as create:
+            response = self.client.post("/api/banking/callback/", {"code": "c", "state": self.state_for(self.stranger)})
+        self.assertEqual(response.status_code, 400)
+        create.assert_not_called()
+
+    def test_a_tampered_or_expired_state_is_rejected(self):
+        with mock.patch("banking.client.create_session") as create:
+            tampered = self.client.post("/api/banking/callback/", {"code": "c", "state": "junk"})
+            with mock.patch("banking.views.STATE_MAX_AGE", -1):
+                expired = self.client.post("/api/banking/callback/", {"code": "c", "state": self.state_for(self.me)})
+        self.assertEqual((tampered.status_code, expired.status_code), (400, 400))
+        create.assert_not_called()
+
+    def test_a_bank_api_failure_is_not_leaked_to_the_browser(self):
+        failure = client.BankingError(500, "internal upstream detail")
+        with mock.patch("banking.client.create_session", side_effect=failure):
+            response = self.client.post("/api/banking/callback/", {"code": "c", "state": self.state_for(self.me)})
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("upstream", response.content.decode())
+
+    # --- accounts and sync ---------------------------------------------------
+
+    def test_an_account_can_only_be_pointed_at_my_own_wallet(self):
+        theirs = Wallet.objects.create(user=self.stranger, name="Theirs")
+        bad = self.client.patch(f"/api/banking/accounts/{self.account.pk}/", {"wallet": str(theirs.pk)})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_someone_elses_account_does_not_exist_for_me(self):
+        self.assertEqual(self.stranger_client.patch(f"/api/banking/accounts/{self.account.pk}/", {"wallet": None}, format="json").status_code, 404)
+        self.assertEqual(self.stranger_client.post(f"/api/banking/accounts/{self.account.pk}/sync/").status_code, 404)
+
+    def test_sync_reports_how_many_rows_are_new(self):
+        with mock.patch("banking.services.sync_account", return_value=3):
+            response = self.client.post(f"/api/banking/accounts/{self.account.pk}/sync/")
+        self.assertEqual(response.json(), {"new": 3})
+
+    def test_an_expired_connection_cannot_sync(self):
+        BankConnection.objects.update(valid_until="2020-01-01T00:00:00Z")
+        with mock.patch("banking.services.sync_account") as sync:
+            response = self.client.post(f"/api/banking/accounts/{self.account.pk}/sync/")
+        self.assertEqual(response.status_code, 409)
+        sync.assert_not_called()
+
+    # --- the inbox -------------------------------------------------------------
+
+    def test_the_inbox_lists_only_my_pending_rows(self):
+        BankTransaction.objects.filter(pk=self.incoming.pk).update(status="ignored")
+        mine = self.client.get("/api/banking/inbox/").json()["results"]
+        self.assertEqual([row["id"] for row in mine], [str(self.out.pk)])
+        self.assertEqual(self.stranger_client.get("/api/banking/inbox/").json()["results"], [])
+
+    def test_accepting_an_outgoing_row_creates_a_transaction(self):
+        response = self.client.post(f"/api/banking/inbox/{self.out.pk}/accept/", {"category": str(self.food.pk)})
+        self.assertEqual(response.status_code, 200)
+        tx = Transaction.objects.get()
+        self.assertEqual((tx.user, tx.category, tx.wallet, str(tx.amount), str(tx.date)), (self.me, self.food, self.wallet, "12.50", "2026-11-20"))
+        self.assertLessEqual(len(tx.note), 30)
+        self.out.refresh_from_db()
+        self.assertEqual((self.out.status, self.out.transaction), ("accepted", tx))
+
+    def test_accepting_incoming_money_creates_an_income(self):
+        self.client.post(f"/api/banking/inbox/{self.incoming.pk}/accept/", {"category": str(self.salary.pk)})
+        self.assertEqual(Income.objects.get().category, self.salary)
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_a_row_can_only_be_accepted_once(self):
+        url = f"/api/banking/inbox/{self.out.pk}/accept/"
+        self.client.post(url, {"category": str(self.food.pk)})
+        self.assertEqual(self.client.post(url, {"category": str(self.food.pk)}).status_code, 409)
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_the_wrong_kind_of_category_is_refused(self):
+        # Income category on money going out.
+        response = self.client.post(f"/api/banking/inbox/{self.out.pk}/accept/", {"category": str(self.salary.pk)})
+        self.assertEqual(response.status_code, 400)
+
+    def test_someone_elses_category_is_refused(self):
+        theirs = ExpenseCategory.objects.create(user=self.stranger, name="Theirs")
+        response = self.client.post(f"/api/banking/inbox/{self.out.pk}/accept/", {"category": str(theirs.pk)})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_a_stranger_cannot_accept_or_ignore_my_rows(self):
+        accept = self.stranger_client.post(f"/api/banking/inbox/{self.out.pk}/accept/", {"category": str(self.food.pk)})
+        ignore = self.stranger_client.post(f"/api/banking/inbox/{self.out.pk}/ignore/")
+        self.assertEqual((accept.status_code, ignore.status_code), (404, 404))
+        self.out.refresh_from_db()
+        self.assertEqual(self.out.status, "pending")
+
+    def test_accepting_needs_a_wallet_on_the_account(self):
+        BankAccount.objects.update(wallet=None)
+        response = self.client.post(f"/api/banking/inbox/{self.out.pk}/accept/", {"category": str(self.food.pk)})
+        self.assertEqual(response.status_code, 400)
+
+    def test_ignoring_marks_the_row_and_creates_nothing(self):
+        self.client.post(f"/api/banking/inbox/{self.out.pk}/ignore/")
+        self.out.refresh_from_db()
+        self.assertEqual(self.out.status, "ignored")
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_every_banking_endpoint_requires_a_login(self):
+        anonymous = APIClient()
+        for path in ("banks/", "connections/", "inbox/"):
+            self.assertEqual(anonymous.get(f"/api/banking/{path}").status_code, 401, path)

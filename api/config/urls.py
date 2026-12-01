@@ -7,6 +7,7 @@ urlpatterns = [
     path('api/auth/jwt/create/', LoginView.as_view()),
     path("admin/", admin.site.urls),
     path('api/finance/', include('finance.urls')),
+    path('api/banking/', include('banking.urls')),
     path('api/users/', include('users.urls')),
     path('api-auth/', include('rest_framework.urls')),
     path('api/core/', include('core.urls')),
