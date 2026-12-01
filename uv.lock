@@ -25,7 +25,9 @@ dependencies = [
     { name = "djoser" },
     { name = "gunicorn" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pyjwt" },
     { name = "python-dotenv" },
+    { name = "requests" },
     { name = "sentry-sdk" },
     { name = "social-auth-app-django" },
 ]
@@ -41,7 +43,9 @@ requires-dist = [
     { name = "djoser", specifier = ">=2.3" },
     { name = "gunicorn", specifier = ">=26.2.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.6" },
+    { name = "pyjwt", specifier = ">=2.12.1" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
+    { name = "requests", specifier = ">=2.33.1" },
     { name = "sentry-sdk", specifier = ">=3.0.2" },
     { name = "social-auth-app-django", specifier = ">=5.7" },
 ]
