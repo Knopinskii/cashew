@@ -1,0 +1,15 @@
+from django.urls import path
+
+from banking import views
+
+urlpatterns = [
+    path("banks/", views.BanksView.as_view()),
+    path("connect/", views.ConnectView.as_view()),
+    path("callback/", views.CallbackView.as_view()),
+    path("connections/", views.ConnectionListView.as_view()),
+    path("accounts/<uuid:pk>/", views.AccountView.as_view()),
+    path("accounts/<uuid:pk>/sync/", views.SyncView.as_view()),
+    path("inbox/", views.InboxView.as_view()),
+    path("inbox/<uuid:pk>/accept/", views.AcceptView.as_view()),
+    path("inbox/<uuid:pk>/ignore/", views.IgnoreView.as_view()),
+]
