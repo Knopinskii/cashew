@@ -14,6 +14,7 @@ import Bank from "./pages/Bank";
 import BankCallback from "./pages/BankCallback";
 import Inbox from "./pages/Inbox";
 import Privacy from "./pages/Privacy";
+import Terms from "./pages/Terms";
 
 // A returning visitor's session is restored from the cookie before anything
 // that needs a login is shown; until then there is nothing to decide yet.
@@ -66,6 +67,7 @@ function AppRoutes() {
       />
       <Route path="/inbox" element={<ProtectedRoute element={<Inbox />} />} />
       <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

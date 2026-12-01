@@ -226,6 +226,13 @@ export default function Landing() {
         >
           Privacy policy
         </Link>
+        <span className="text-stone-300 mx-2">·</span>
+        <Link
+          to="/terms"
+          className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+        >
+          Terms of use
+        </Link>
       </div>
     </div>
   );
