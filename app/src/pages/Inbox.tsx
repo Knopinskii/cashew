@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import { Button, Card } from "../components/ui";
 import Navbar from "../components/Navbar";
+import InboxTabs from "../components/InboxTabs";
 import {
   EmptyState,
   ErrorState,
@@ -275,7 +275,6 @@ function ReviewCard({
 }
 
 export default function Inbox() {
-  const navigate = useNavigate();
   const [rows, setRows] = useState<BankTransaction[]>([]);
   const [review, setReview] = useState<ReviewRow[]>([]);
   const refreshBadge = useInboxStore((s) => s.refresh);
@@ -357,6 +356,7 @@ export default function Inbox() {
     <div className="min-h-screen bg-stone-50">
       <Navbar />
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-28 md:pb-8 space-y-4">
+        <InboxTabs />
         {loading ? (
           <SettingsSkeleton />
         ) : loadError ? (
@@ -366,8 +366,6 @@ export default function Inbox() {
             <EmptyState
               title="Nothing to review"
               hint="Sync a bank account and its new transactions will show up here, ready to be sorted into categories."
-              actionLabel="Bank connection"
-              onAction={() => navigate("/bank")}
             />
             {bulkNote && (
               <p className="text-xs text-stone-500 text-center pb-4">{bulkNote}</p>
@@ -407,9 +405,6 @@ export default function Inbox() {
                   ? "Nothing waiting for a category"
                   : `${rows.length} waiting for a category`}
               </h1>
-              <Link to="/bank" className="text-sm font-medium text-amber-700">
-                Bank connection
-              </Link>
             </div>
 
             {remembered > 0 && (

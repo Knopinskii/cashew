@@ -96,6 +96,29 @@ export async function getMerchantRules() {
   });
 }
 
+export async function createMerchantRule(data: {
+  pattern: string;
+  direction: "out" | "in";
+  category: string;
+}) {
+  return apiRequest<MerchantRule>({
+    url: "/api/banking/rules/",
+    method: "POST",
+    data,
+  });
+}
+
+export async function updateMerchantRule(
+  id: string,
+  data: { pattern: string; category: string },
+) {
+  return apiRequest<MerchantRule>({
+    url: `/api/banking/rules/${id}/`,
+    method: "PATCH",
+    data,
+  });
+}
+
 export async function deleteMerchantRule(id: string) {
   return apiRequest<void>({
     url: `/api/banking/rules/${id}/`,

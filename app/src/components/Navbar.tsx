@@ -14,6 +14,13 @@ const navItems = [
   { label: "Settings", short: "Settings", path: "/settings" },
 ];
 
+// The bank page belongs to the Inbox section, so Inbox stays lit there.
+function isActivePath(itemPath: string, pathname: string) {
+  return itemPath === "/inbox"
+    ? pathname === "/inbox" || pathname === "/bank"
+    : pathname === itemPath;
+}
+
 export default function Navbar() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -123,7 +130,7 @@ export default function Navbar() {
               key={item.path}
               to={item.path}
               className={`px-4 py-2 text-sm font-medium rounded-2xl transition-colors ${
-                location.pathname === item.path
+                isActivePath(item.path, location.pathname)
                   ? "bg-amber-50 text-amber-700"
                   : "text-stone-400 hover:text-stone-700 hover:bg-stone-50"
               }`}
@@ -150,7 +157,7 @@ export default function Navbar() {
           the iPhone home indicator. */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-stone-100 flex pb-[env(safe-area-inset-bottom)]">
         {navItems.map((item) => {
-          const isActive = location.pathname === item.path;
+          const isActive = isActivePath(item.path, location.pathname);
           return (
             <Link
               key={item.path}
