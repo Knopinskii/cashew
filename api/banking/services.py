@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from banking import client
+from banking import booking, client
 from banking.models import BankTransaction
 
 FIRST_SYNC_DAYS = 90
@@ -76,4 +76,7 @@ def sync_account(account, today=None):
 
     account.last_synced_at = timezone.now()
     account.save(update_fields=["last_synced_at", "updated_at"])
+    # New rows a remembered name covers go straight into the books, marked for
+    # the user to check; the rest wait in the inbox.
+    booking.auto_book_pending(account.connection.user, needs_review=True)
     return created

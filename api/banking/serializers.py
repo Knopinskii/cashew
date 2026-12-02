@@ -79,6 +79,30 @@ class MerchantRuleSerializer(serializers.ModelSerializer):
         fields = ["id", "pattern", "direction", "category", "category_name"]
 
 
+class ReviewRowSerializer(serializers.ModelSerializer):
+    # The booking the row turned into: which category it landed in.
+    category = serializers.SerializerMethodField()
+    category_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BankTransaction
+        fields = [
+            "id", "booked_on", "amount", "currency", "direction",
+            "counterparty", "description", "category", "category_name",
+        ]
+
+    def _booked(self, row):
+        return row.transaction if row.direction == BankTransaction.OUT else row.income
+
+    def get_category(self, row):
+        booked = self._booked(row)
+        return str(booked.category_id) if booked else None
+
+    def get_category_name(self, row):
+        booked = self._booked(row)
+        return booked.category.name if booked else None
+
+
 class ConnectSerializer(serializers.Serializer):
     bank_name = serializers.CharField(max_length=100)
     country = serializers.CharField(min_length=2, max_length=2)

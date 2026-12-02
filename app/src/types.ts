@@ -165,6 +165,24 @@ export interface BankTransaction {
   suggested_pattern?: string | null;
 }
 
+// Something a remembered name booked by itself, shown so the user can check it.
+export interface ReviewRow {
+  id: string;
+  booked_on: string;
+  amount: string;
+  currency: string;
+  direction: "in" | "out";
+  counterparty: string;
+  description: string;
+  category: string | null;
+  category_name: string | null;
+}
+
+export interface InboxSummary {
+  pending: number;
+  to_check: number;
+}
+
 export interface MerchantRule {
   id: string;
   // A rule for money going out points at an expense category, one for money

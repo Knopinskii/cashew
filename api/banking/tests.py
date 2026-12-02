@@ -258,7 +258,7 @@ class BankingApiTests(TestCase):
     def test_sync_reports_how_many_rows_are_new(self):
         with mock.patch("banking.services.sync_account", return_value=3):
             response = self.client.post(f"/api/banking/accounts/{self.account.pk}/sync/")
-        self.assertEqual(response.json(), {"new": 3})
+        self.assertEqual(response.json(), {"new": 3, "auto_booked": 0})
 
     def test_an_expired_connection_cannot_sync(self):
         BankConnection.objects.update(valid_until="2020-01-01T00:00:00Z")
@@ -481,13 +481,18 @@ class MerchantRuleApiTests(TestCase):
         self.assertEqual(row["suggested_pattern"], "lidl")
         self.assertIsNone(row["suggested_category"])
 
-    def test_remembering_a_shop_pre_fills_every_variant_in_the_inbox(self):
+    def test_remembering_a_shop_books_every_other_variant_at_once_for_review(self):
         self.assertEqual(self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl").status_code, 200)
-        rest = self.inbox()
+        self.assertEqual(Transaction.objects.filter(category=self.food).count(), 3)
+        waiting = self.inbox()
+        self.assertNotIn("LIDLMAVERICK", waiting, "booked, so no longer waiting in the inbox")
+        self.assertIn("Alepa Backas", waiting)
         for name in ("LIDLMAVERICK", "Lidl Vantaa-Tammisto"):
-            self.assertEqual(rest[name]["suggested_category"], str(self.food.pk), name)
-            self.assertIsNone(rest[name]["suggested_pattern"], "already remembered")
-        self.assertIsNone(rest["Alepa Backas"]["suggested_category"])
+            row = BankTransaction.objects.get(counterparty=name)
+            self.assertEqual((row.status, row.needs_review), ("accepted", True), name)
+        # The one the user picked by hand is not flagged: they already looked.
+        by_hand = BankTransaction.objects.get(counterparty="LIDLVANTAATAMMISTO")
+        self.assertFalse(by_hand.needs_review)
 
     def test_a_pattern_that_is_not_the_start_of_this_shop_is_refused_and_nothing_is_booked(self):
         response = self.accept("LIDLVANTAATAMMISTO", remember_pattern="alepa")
@@ -498,25 +503,28 @@ class MerchantRuleApiTests(TestCase):
     def test_a_pattern_too_short_to_be_safe_is_refused(self):
         self.assertEqual(self.accept("LIDLVANTAATAMMISTO", remember_pattern="li").status_code, 400)
 
-    def test_accepting_again_with_another_category_corrects_the_rule(self):
-        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+    def test_accepting_a_row_into_another_category_corrects_the_rule(self):
+        MerchantRule.objects.create(user=self.me, direction="out", pattern="lidl", expense_category=self.food)
+        # A row the user took back waits for a hand-picked category.
+        BankTransaction.objects.filter(counterparty="LIDLMAVERICK").update(manual_only=True)
         self.accept("LIDLMAVERICK", category=self.fuel, remember_pattern="lidl")
         self.assertEqual(MerchantRule.objects.get().category, self.fuel)
 
-    def test_accept_suggested_books_only_what_a_rule_covers(self):
-        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+    def test_accept_suggested_books_leftover_rows_a_rule_covers_without_flagging_them(self):
+        # Rows that were waiting when the rule appeared (a wallet was missing,
+        # say) are picked up by the button; pressing it is the confirmation.
+        MerchantRule.objects.create(user=self.me, direction="out", pattern="lidl", expense_category=self.food)
         response = self.client.post("/api/banking/inbox/accept-suggested/")
-        self.assertEqual(response.json(), {"accepted": 2, "skipped": 0})
+        self.assertEqual(response.json(), {"accepted": 3, "skipped": 0})
         self.assertEqual(Transaction.objects.filter(category=self.food).count(), 3)
-        self.assertEqual(
-            sorted(self.inbox()), ["Alepa Backas", "Telia Finland Oyj"], "uncovered rows stay pending"
-        )
+        self.assertEqual(BankTransaction.objects.filter(needs_review=True).count(), 0)
+        self.assertEqual(sorted(self.inbox()), ["Alepa Backas", "Telia Finland Oyj"], "uncovered rows stay pending")
 
     def test_accept_suggested_skips_rows_it_cannot_book_instead_of_failing(self):
-        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        MerchantRule.objects.create(user=self.me, direction="out", pattern="lidl", expense_category=self.food)
         BankAccount.objects.update(wallet=None)
         response = self.client.post("/api/banking/inbox/accept-suggested/")
-        self.assertEqual(response.json(), {"accepted": 0, "skipped": 2})
+        self.assertEqual(response.json(), {"accepted": 0, "skipped": 3})
 
     def test_the_preview_counts_what_a_pattern_would_catch(self):
         def matches(pattern):
@@ -548,7 +556,7 @@ class MerchantRuleApiTests(TestCase):
             amount=amount, currency="EUR", direction="in", counterparty=name,
         )
 
-    def test_an_income_source_can_be_remembered_and_booked_in_one_click(self):
+    def test_an_income_source_can_be_remembered_and_the_other_spelling_is_booked_for_review(self):
         first = self.incoming("IFK Handboll, Helsingfors rf", "i1")
         second = self.incoming("IFK Handboll Helsingfors", "i2", "1500.00")
         response = self.client.post(
@@ -559,27 +567,22 @@ class MerchantRuleApiTests(TestCase):
         rule = MerchantRule.objects.get()
         self.assertEqual((rule.direction, rule.income_category, rule.expense_category), ("in", self.salary, None))
 
-        row = self.inbox()["IFK Handboll Helsingfors"]
-        self.assertEqual(row["suggested_category"], str(self.salary.pk))
-
-        booked = self.client.post("/api/banking/inbox/accept-suggested/").json()
-        self.assertEqual(booked, {"accepted": 1, "skipped": 0})
-        self.assertEqual(Income.objects.filter(category=self.salary).count(), 2)
         second.refresh_from_db()
-        self.assertEqual(second.status, "accepted")
+        self.assertEqual((second.status, second.needs_review), ("accepted", True))
+        self.assertEqual(Income.objects.filter(category=self.salary).count(), 2)
 
     def test_a_rule_for_money_out_never_applies_to_money_in_or_the_other_way_round(self):
-        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
         refund = self.incoming("Lidl refund", "i3", "12.00")
-        self.assertIsNone(self.inbox()["Lidl refund"]["suggested_category"])
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        refund.refresh_from_db()
+        self.assertEqual(refund.status, "pending", "an expense rule does not touch money coming in")
 
         self.client.post(
             f"/api/banking/inbox/{refund.pk}/accept/",
             {"category": str(self.salary.pk), "remember_pattern": "lidl"},
         )
         self.assertEqual(MerchantRule.objects.count(), 2, "same pattern, one rule per direction")
-        # The outgoing Lidl rows still go to the expense category.
-        self.assertEqual(self.inbox()["LIDLMAVERICK"]["suggested_category"], str(self.food.pk))
+        self.assertEqual(Transaction.objects.filter(category=self.food).count(), 3, "outgoing Lidl stayed with the expense rule")
 
     def test_the_database_refuses_a_rule_whose_category_does_not_match_its_direction(self):
         from django.db import IntegrityError, transaction
@@ -675,3 +678,142 @@ class UndoAcceptTests(TestCase):
         Income.objects.get().delete()
         self.out.refresh_from_db()
         self.assertEqual(self.out.status, "ignored")
+
+
+class AutoBookReviewTests(TestCase):
+    """A remembered name books by itself and the user is shown it afterwards, so
+    nothing sits waiting for a click and nothing lands in the books unseen."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(username="auto", email="auto@example.com", password="x")
+        self.stranger = User.objects.create_user(username="other", email="other@example.com", password="x")
+        self.wallet = Wallet.objects.create(user=self.me, name="Main")
+        self.food = ExpenseCategory.objects.create(user=self.me, name="Food")
+        self.fuel = ExpenseCategory.objects.create(user=self.me, name="Fuel")
+        self.salary = IncomeCategory.objects.create(user=self.me, name="Salary")
+        self.connection = BankConnection.objects.create(
+            user=self.me, aspsp_name="Aktia", aspsp_country="FI", session_id="s",
+            valid_until="2099-01-01T00:00:00Z",
+        )
+        self.account = BankAccount.objects.create(connection=self.connection, uid="a", currency="EUR", wallet=self.wallet)
+        MerchantRule.objects.create(user=self.me, direction="out", pattern="lidl", expense_category=self.food)
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+        self.stranger_client = APIClient()
+        self.stranger_client.force_authenticate(self.stranger)
+
+    def sync(self, entries):
+        with mock.patch("banking.client.fetch_transactions", return_value=iter(entries)):
+            return services.sync_account(self.account, today=date(2026, 12, 2))
+
+    def lidl(self, reference="r1", amount="8.40"):
+        return entry(reference=reference, amount=amount, creditor={"name": "LIDLVANTAATAMMISTO"})
+
+    def review(self, client=None):
+        return (client or self.client).get("/api/banking/review/").json()
+
+    # --- booking happens by itself ---------------------------------------------
+
+    def test_a_sync_books_what_a_rule_covers_and_flags_it_for_review(self):
+        self.sync([self.lidl(), entry(reference="r2", creditor={"name": "Mystery Shop"})])
+        tx = Transaction.objects.get()
+        self.assertEqual((tx.category, str(tx.amount)), (self.food, "8.40"))
+        flagged = BankTransaction.objects.get(external_id="r1")
+        self.assertEqual((flagged.status, flagged.needs_review), ("accepted", True))
+        unknown = BankTransaction.objects.get(external_id="r2")
+        self.assertEqual((unknown.status, unknown.needs_review), ("pending", False), "no rule: waits in the inbox")
+
+    def test_a_row_the_wallet_cannot_take_is_left_waiting_not_booked(self):
+        BankAccount.objects.update(wallet=None)
+        self.sync([self.lidl()])
+        self.assertEqual(Transaction.objects.count(), 0)
+        self.assertEqual(BankTransaction.objects.get().status, "pending")
+
+    def test_the_sync_endpoint_reports_how_many_it_booked_by_itself(self):
+        with mock.patch("banking.client.fetch_transactions", return_value=iter([self.lidl("a"), self.lidl("b")])):
+            response = self.client.post(f"/api/banking/accounts/{self.account.pk}/sync/")
+        self.assertEqual(response.json(), {"new": 2, "auto_booked": 2})
+
+    # --- the review list ---------------------------------------------------------
+
+    def test_the_review_list_shows_what_was_booked_and_where(self):
+        self.sync([self.lidl()])
+        (row,) = self.review()
+        self.assertEqual((row["counterparty"], row["category_name"], row["amount"]), ("LIDLVANTAATAMMISTO", "Food", "8.40"))
+
+    def test_the_review_list_and_everything_in_it_is_private(self):
+        self.sync([self.lidl()])
+        row_id = self.review()[0]["id"]
+        self.assertEqual(self.review(self.stranger_client), [])
+        for action in ("confirm", "undo"):
+            self.assertEqual(self.stranger_client.post(f"/api/banking/review/{row_id}/{action}/").status_code, 404, action)
+        self.assertEqual(
+            self.stranger_client.post(f"/api/banking/review/{row_id}/category/", {"category": str(self.fuel.pk)}).status_code, 404
+        )
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_confirming_clears_the_flag_and_keeps_the_booking(self):
+        self.sync([self.lidl()])
+        row_id = self.review()[0]["id"]
+        self.assertEqual(self.client.post(f"/api/banking/review/{row_id}/confirm/").status_code, 204)
+        self.assertEqual(self.review(), [])
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_confirm_all_clears_everything_at_once(self):
+        self.sync([self.lidl("a"), self.lidl("b")])
+        self.assertEqual(self.client.post("/api/banking/review/confirm-all/").json(), {"confirmed": 2})
+        self.assertEqual(self.review(), [])
+
+    def test_changing_the_category_changes_only_that_booking_and_clears_the_flag(self):
+        self.sync([self.lidl("a"), self.lidl("b")])
+        first, _ = self.review()
+        response = self.client.post(f"/api/banking/review/{first['id']}/category/", {"category": str(self.fuel.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(sorted(t.category.name for t in Transaction.objects.all()), ["Food", "Fuel"])
+        self.assertEqual(len(self.review()), 1, "the other one is still waiting for a look")
+        self.assertEqual(MerchantRule.objects.get().expense_category, self.food, "the rule is left alone")
+
+    def test_a_category_of_the_wrong_kind_or_another_user_is_refused(self):
+        self.sync([self.lidl()])
+        row_id = self.review()[0]["id"]
+        theirs = ExpenseCategory.objects.create(user=self.stranger, name="Theirs")
+        for bad in (self.salary, theirs):
+            response = self.client.post(f"/api/banking/review/{row_id}/category/", {"category": str(bad.pk)})
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(Transaction.objects.get().category, self.food)
+
+    # --- taking a booking back -----------------------------------------------------
+
+    def test_undo_returns_the_row_to_the_inbox_and_no_rule_books_it_again(self):
+        self.sync([self.lidl()])
+        row_id = self.review()[0]["id"]
+        self.assertEqual(self.client.post(f"/api/banking/review/{row_id}/undo/").status_code, 204)
+        self.assertEqual(Transaction.objects.count(), 0)
+        self.assertEqual(self.review(), [])
+
+        row = BankTransaction.objects.get()
+        self.assertEqual((row.status, row.needs_review, row.manual_only), ("pending", False, True))
+        # The next sync, with the rule still in place, must leave it alone.
+        self.sync([self.lidl()])
+        self.assertEqual(Transaction.objects.count(), 0)
+        self.assertEqual(BankTransaction.objects.get().status, "pending")
+
+    def test_the_add_button_still_books_a_row_the_user_took_back(self):
+        self.sync([self.lidl()])
+        self.client.post(f"/api/banking/review/{self.review()[0]['id']}/undo/")
+        booked = self.client.post("/api/banking/inbox/accept-suggested/").json()
+        self.assertEqual(booked, {"accepted": 1, "skipped": 0})
+        self.assertEqual(BankTransaction.objects.filter(needs_review=True).count(), 0, "their own click, no review needed")
+
+    def test_deleting_a_booking_from_the_transactions_screen_counts_as_taking_it_back(self):
+        self.sync([self.lidl()])
+        Transaction.objects.get().delete()
+        self.sync([self.lidl()])
+        self.assertEqual(Transaction.objects.count(), 0, "deleting it was a decision, not a glitch to repair")
+
+    # --- the badge -------------------------------------------------------------------
+
+    def test_the_summary_counts_what_waits_and_what_needs_a_look(self):
+        self.sync([self.lidl(), entry(reference="r2", creditor={"name": "Mystery Shop"})])
+        self.assertEqual(self.client.get("/api/banking/summary/").json(), {"pending": 1, "to_check": 1})
+        self.assertEqual(self.stranger_client.get("/api/banking/summary/").json(), {"pending": 0, "to_check": 0})

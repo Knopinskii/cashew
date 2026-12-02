@@ -115,10 +115,14 @@ export default function Bank() {
     setSyncing(accountId);
     setNotes((n) => ({ ...n, [accountId]: "" }));
     try {
-      const { new: added } = await syncAccount(accountId);
+      const { new: added, auto_booked: booked } = await syncAccount(accountId);
       setNotes((n) => ({
         ...n,
-        [accountId]: added ? `${added} new in your inbox` : "Nothing new",
+        [accountId]: !added
+          ? "Nothing new"
+          : booked
+            ? `${added} new: ${booked} added automatically (check them in the inbox), ${added - booked} waiting for a category`
+            : `${added} new in your inbox`,
       }));
       await load();
     } catch (err) {

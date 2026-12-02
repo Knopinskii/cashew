@@ -13,12 +13,12 @@ from finance.models import Income, Transaction
 @receiver(pre_delete, sender=Transaction)
 def reopen_bank_row_for_transaction(sender, instance, **kwargs):
     BankTransaction.objects.filter(transaction=instance).update(
-        status=BankTransaction.PENDING, transaction=None
+        status=BankTransaction.PENDING, transaction=None, needs_review=False, manual_only=True
     )
 
 
 @receiver(pre_delete, sender=Income)
 def reopen_bank_row_for_income(sender, instance, **kwargs):
     BankTransaction.objects.filter(income=instance).update(
-        status=BankTransaction.PENDING, income=None
+        status=BankTransaction.PENDING, income=None, needs_review=False, manual_only=True
     )

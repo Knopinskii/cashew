@@ -135,6 +135,11 @@ class BankTransaction(BaseModel):
     income = models.OneToOneField(
         "finance.Income", null=True, blank=True, on_delete=models.SET_NULL
     )
+    # Booked by a remembered name rather than by a click, and not yet looked at.
+    needs_review = models.BooleanField(default=False)
+    # The user took a booking back (or deleted it): from now on this row waits
+    # for a hand-picked category and no rule books it again behind their back.
+    manual_only = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-booked_on", "-created_at"]
