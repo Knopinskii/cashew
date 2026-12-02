@@ -1,7 +1,8 @@
 from rest_framework import serializers
 
-from banking.merchants import best_rule, suggest_pattern
+from banking.merchants import MIN_PATTERN, best_rule, normalize, suggest_pattern
 from banking.models import BankAccount, BankConnection, BankTransaction, MerchantRule
+from finance.models import ExpenseCategory, IncomeCategory
 
 
 class BankAccountSerializer(serializers.ModelSerializer):
@@ -70,13 +71,50 @@ class BankTransactionSerializer(serializers.ModelSerializer):
 
 
 class MerchantRuleSerializer(serializers.ModelSerializer):
-    # One name for the category whichever kind it is; see MerchantRule.category.
-    category = serializers.UUIDField(source="category_id", read_only=True)
+    """Reads and writes a rule. `category` is one field whichever kind it is
+    (see MerchantRule.category); which table it points into follows the
+    direction, and the database CHECK is the last line of defence."""
+
+    category = serializers.UUIDField(source="category_id")
     category_name = serializers.CharField(source="category.name", read_only=True)
 
     class Meta:
         model = MerchantRule
         fields = ["id", "pattern", "direction", "category", "category_name"]
+
+    def validate_pattern(self, value):
+        pattern = normalize(value)
+        if len(pattern) < MIN_PATTERN:
+            raise serializers.ValidationError(
+                f"Use at least {MIN_PATTERN} letters of the name."
+            )
+        return pattern
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        direction = attrs.get("direction", self.instance.direction if self.instance else None)
+        if self.instance and direction != self.instance.direction:
+            raise serializers.ValidationError(
+                {"direction": "A rule cannot change direction; make a new one."}
+            )
+        outgoing = direction == MerchantRule.OUT
+        kind = "expense_category" if outgoing else "income_category"
+        model = ExpenseCategory if outgoing else IncomeCategory
+
+        category_id = attrs.pop("category_id", None)
+        if category_id is not None:
+            category = model.objects.filter(pk=category_id, user=user).first()
+            if category is None:
+                raise serializers.ValidationError({"category": "Invalid category."})
+            attrs[kind] = category
+
+        pattern = attrs.get("pattern", self.instance.pattern if self.instance else None)
+        clash = MerchantRule.objects.filter(user=user, direction=direction, pattern=pattern)
+        if self.instance:
+            clash = clash.exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise serializers.ValidationError({"pattern": "You already have a rule for this."})
+        return attrs
 
 
 class ReviewRowSerializer(serializers.ModelSerializer):

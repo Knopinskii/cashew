@@ -274,7 +274,7 @@ class AcceptSuggestedView(APIView):
         return Response({"accepted": accepted, "skipped": skipped})
 
 
-class RuleListView(generics.ListAPIView):
+class RuleListView(generics.ListCreateAPIView):
     serializer_class = MerchantRuleSerializer
     pagination_class = None
 
@@ -283,10 +283,25 @@ class RuleListView(generics.ListAPIView):
             "expense_category", "income_category"
         )
 
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+        # Same as remembering a name from the inbox: waiting rows it covers are
+        # booked now and shown for review.
+        booking.auto_book_pending(self.request.user, needs_review=True)
 
-class RuleDetailView(generics.DestroyAPIView):
+
+class RuleDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = MerchantRuleSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
     def get_queryset(self):
-        return MerchantRule.objects.filter(user=self.request.user)
+        return MerchantRule.objects.filter(user=self.request.user).select_related(
+            "expense_category", "income_category"
+        )
+
+    def perform_update(self, serializer):
+        serializer.save()
+        booking.auto_book_pending(self.request.user, needs_review=True)
 
 
 class RulePreviewView(APIView):

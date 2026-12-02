@@ -859,3 +859,61 @@ class EmptyConnectionTests(TestCase):
             response = self.client.post("/api/banking/callback/", {"code": "c", "state": state})
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["accounts"], [])
+
+
+class ManualRuleTests(MerchantRuleApiTests):
+    """Rules written or edited by hand on the bank page. Reuses the fixtures of
+    MerchantRuleApiTests (so its own tests run again here, which is harmless)."""
+
+    def make(self, **body):
+        data = {"pattern": "Rimi", "direction": "out", "category": str(self.food.pk)}
+        data.update(body)
+        return self.client.post("/api/banking/rules/", data)
+
+    def test_a_rule_can_be_written_by_hand_and_is_normalised(self):
+        response = self.make(pattern="  RIMI Hyper-market 12 ")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["pattern"], "rimi hyper market")
+        self.assertEqual(response.json()["category_name"], "Food")
+
+    def test_a_pattern_needs_at_least_three_letters(self):
+        self.assertEqual(self.make(pattern="ab 1").status_code, 400)
+
+    def test_an_income_rule_needs_an_income_category(self):
+        self.assertEqual(self.make(direction="in").status_code, 400)
+        self.assertEqual(self.make(direction="in", category=str(self.salary.pk)).status_code, 201)
+
+    def test_someone_elses_category_is_refused(self):
+        theirs = ExpenseCategory.objects.create(user=self.stranger, name="Theirs")
+        self.assertEqual(self.make(category=str(theirs.pk)).status_code, 400)
+        self.assertFalse(MerchantRule.objects.exists())
+
+    def test_the_same_pattern_twice_is_refused(self):
+        self.assertEqual(self.make().status_code, 201)
+        self.assertEqual(self.make(pattern="rimi").status_code, 400)
+
+    def test_a_new_rule_books_the_waiting_rows_it_covers_for_review(self):
+        self.assertEqual(self.make(pattern="alepa", category=str(self.food.pk)).status_code, 201)
+        row = self.rows["Alepa Backas"]
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.needs_review), ("accepted", True))
+
+    def test_a_rule_can_be_edited_but_not_turned_around(self):
+        rule = self.make().json()
+        url = f"/api/banking/rules/{rule['id']}/"
+        changed = self.client.patch(url, {"pattern": "Rimi Hyper", "category": str(self.fuel.pk)})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual((changed.json()["pattern"], changed.json()["category_name"]), ("rimi hyper", "Fuel"))
+        self.assertEqual(self.client.patch(url, {"direction": "in"}).status_code, 400)
+
+    def test_editing_into_an_existing_pattern_is_refused_but_keeping_your_own_is_fine(self):
+        first = self.make(pattern="rimi").json()
+        self.make(pattern="neste")
+        url = f"/api/banking/rules/{first['id']}/"
+        self.assertEqual(self.client.patch(url, {"pattern": "neste"}).status_code, 400)
+        self.assertEqual(self.client.patch(url, {"pattern": "rimi"}).status_code, 200)
+
+    def test_someone_elses_rule_cannot_be_edited(self):
+        rule = self.make().json()
+        other = self.stranger_client.patch(f"/api/banking/rules/{rule['id']}/", {"pattern": "hacked"})
+        self.assertEqual(other.status_code, 404)

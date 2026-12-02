@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { Button, Card } from "../components/ui";
 import Navbar from "../components/Navbar";
+import InboxTabs from "../components/InboxTabs";
+import RulesCard from "../components/RulesCard";
 import { ErrorState, SettingsSkeleton } from "../components/StateViews";
 import {
-  deleteMerchantRule,
   getBankConnections,
   getBanks,
   getMerchantRules,
@@ -15,7 +15,7 @@ import {
 } from "../services/api/banking.api";
 import { getWallets } from "../services/api/wallet.api";
 import { describeError } from "../services/api/errors";
-import type { BankConnection, MerchantRule, Wallet } from "../types";
+import type { BankAccount, BankConnection, MerchantRule, Wallet } from "../types";
 
 const COUNTRY = "FI";
 
@@ -28,6 +28,28 @@ function formatDate(iso: string) {
     month: "short",
     year: "numeric",
   });
+}
+
+function timeAgo(iso: string) {
+  const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return formatDate(iso);
+}
+
+// What a person wants to know at a glance: is this account working?
+function accountStatus(account: BankAccount, expired: boolean) {
+  if (expired) return { dot: "bg-rose-500", text: "Connection expired" };
+  if (!account.wallet)
+    return { dot: "bg-amber-500", text: "Choose a wallet to start syncing" };
+  return {
+    dot: "bg-emerald-500",
+    text: account.last_synced_at
+      ? `Connected · synced ${timeAgo(account.last_synced_at)}`
+      : "Connected · waiting for the first sync",
+  };
 }
 
 export default function Bank() {
@@ -112,13 +134,8 @@ export default function Bank() {
     }
   }
 
-  async function removeRule(id: string) {
-    try {
-      await deleteMerchantRule(id);
-      setRules((current) => current.filter((r) => r.id !== id));
-    } catch (err) {
-      setConnectError(describeError(err, "Could not remove the rule."));
-    }
+  async function reloadRules() {
+    setRules(await getMerchantRules());
   }
 
   async function sync(accountId: string) {
@@ -155,24 +172,7 @@ export default function Bank() {
           <ErrorState message={loadError} onRetry={load} />
         ) : (
           <>
-            <Card>
-              <div className="px-5 py-4 flex items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-sm font-semibold text-stone-900">
-                    Bank connection
-                  </h1>
-                  <p className="text-xs text-stone-400 mt-0.5">
-                    Bring in what you spend without typing it.
-                  </p>
-                </div>
-                <Link
-                  to="/inbox"
-                  className="text-sm font-medium text-amber-700 shrink-0"
-                >
-                  Inbox →
-                </Link>
-              </div>
-            </Card>
+            <InboxTabs />
 
             {connections.map((c) => {
               const expired = c.status === "expired";
@@ -225,13 +225,24 @@ export default function Bank() {
                     </div>
                   )}
                   <div className="divide-y divide-stone-50">
-                    {c.accounts.map((a) => (
+                    {c.accounts.map((a) => {
+                      const status = accountStatus(a, expired);
+                      return (
                       <div key={a.id} className="px-5 py-4 space-y-3">
                         <div className="flex items-center justify-between gap-3">
-                          <p className="text-sm text-stone-800">
-                            {a.name || "Account"}{" "}
-                            <span className="text-stone-400">{a.currency}</span>
-                          </p>
+                          <div className="min-w-0">
+                            <p className="text-sm text-stone-800">
+                              {a.name || "Account"}{" "}
+                              <span className="text-stone-400">{a.currency}</span>
+                            </p>
+                            <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5">
+                              <span
+                                className={`inline-block w-2 h-2 rounded-full ${status.dot}`}
+                                aria-hidden
+                              />
+                              {status.text}
+                            </p>
+                          </div>
                           <Button
                             variant="secondary"
                             disabled={syncing === a.id || expired || !a.wallet}
@@ -261,55 +272,24 @@ export default function Bank() {
                             ))}
                           </select>
                         </div>
-                        {!a.wallet && (
+                        {a.wallet && !expired && (
                           <p className="text-xs text-stone-400">
-                            Choose a wallet to be able to sync this account.
+                            Updates by itself four times a day. Press Sync now
+                            to fetch it sooner.
                           </p>
                         )}
                         {notes[a.id] && (
                           <p className="text-xs text-stone-500">{notes[a.id]}</p>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </Card>
               );
             })}
 
-            {rules.length > 0 && (
-              <Card>
-                <div className="px-5 py-4 border-b border-stone-50">
-                  <h2 className="text-sm font-semibold text-stone-900">
-                    Remembered shops and sources
-                  </h2>
-                  <p className="text-xs text-stone-400 mt-0.5">
-                    Transactions from these arrive in the inbox with their
-                    category already chosen, ready to confirm. Remove one if it
-                    is wrong.
-                  </p>
-                </div>
-                <div className="divide-y divide-stone-50">
-                  {rules.map((r) => (
-                    <div
-                      key={r.id}
-                      className="px-5 py-3 flex items-center justify-between gap-3"
-                    >
-                      <p className="text-sm text-stone-700 min-w-0 truncate">
-                        <span className="font-medium">{r.pattern}…</span>
-                        <span className="text-stone-400">
-                          {" "}
-                          → {r.category_name}
-                          {r.direction === "in" ? " (income)" : ""}
-                        </span>
-                      </p>
-                      <Button variant="secondary" onClick={() => removeRule(r.id)}>
-                        Remove
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            )}
+            <RulesCard rules={rules} onChanged={reloadRules} />
 
             <Card>
               <div className="px-5 py-4 space-y-3">
