@@ -1,5 +1,5 @@
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -8,7 +8,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from banking import client, services, views
@@ -324,3 +327,87 @@ class BankingApiTests(TestCase):
         anonymous = APIClient()
         for path in ("banks/", "connections/", "inbox/"):
             self.assertEqual(anonymous.get(f"/api/banking/{path}").status_code, 401, path)
+
+
+class SyncBanksCommandTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="auto", email="auto@example.com", password="x")
+        self.wallet = Wallet.objects.create(user=self.user, name="Main")
+
+    def connection(self, valid_until=None, status="active", session_id="s"):
+        return BankConnection.objects.create(
+            user=self.user,
+            aspsp_name="Aktia",
+            aspsp_country="FI",
+            session_id=session_id,
+            valid_until=valid_until or timezone.now() + timedelta(days=120),
+            status=status,
+        )
+
+    def account(self, connection, uid, wallet=True):
+        return BankAccount.objects.create(
+            connection=connection, uid=uid, wallet=self.wallet if wallet else None
+        )
+
+    def run_command(self):
+        with mock.patch("banking.services.sync_account", return_value=1) as sync, mock.patch(
+            "banking.management.commands.sync_banks.sentry_sdk"
+        ) as sentry:
+            call_command("sync_banks", stdout=mock.MagicMock(), stderr=mock.MagicMock())
+        return sync, sentry
+
+    def test_it_syncs_each_account_that_has_a_wallet(self):
+        connection = self.connection()
+        self.account(connection, "a")
+        self.account(connection, "b")
+        self.account(connection, "no-wallet", wallet=False)
+        sync, _ = self.run_command()
+        self.assertEqual(sync.call_count, 2)
+
+    def test_an_expired_connection_is_marked_reported_and_not_synced(self):
+        connection = self.connection(valid_until=timezone.now() - timedelta(days=1))
+        self.account(connection, "a")
+        sync, sentry = self.run_command()
+        connection.refresh_from_db()
+        self.assertEqual(connection.status, "expired")
+        sync.assert_not_called()
+        sentry.capture_message.assert_called_once()
+
+    def test_a_connection_close_to_expiry_still_syncs_but_warns(self):
+        connection = self.connection(valid_until=timezone.now() + timedelta(days=5))
+        self.account(connection, "a")
+        sync, sentry = self.run_command()
+        self.assertEqual(sync.call_count, 1)
+        sentry.capture_message.assert_called_once()
+
+    def test_one_failing_account_does_not_stop_the_others_but_fails_the_run(self):
+        connection = self.connection()
+        self.account(connection, "bad")
+        self.account(connection, "good")
+        calls = []
+
+        def flaky(account):
+            calls.append(account.uid)
+            if account.uid == "bad":
+                raise client.BankingError(429, "too many requests")
+            return 0
+
+        with mock.patch("banking.services.sync_account", side_effect=flaky), mock.patch(
+            "banking.management.commands.sync_banks.sentry_sdk"
+        ) as sentry:
+            with self.assertRaises(CommandError):
+                call_command("sync_banks", stdout=mock.MagicMock(), stderr=mock.MagicMock())
+        self.assertCountEqual(calls, ["bad", "good"])
+        sentry.capture_exception.assert_called_once()
+
+    def test_the_same_data_arriving_from_the_command_and_the_button_is_stored_once(self):
+        # A cron run and a click on "Sync now" can overlap; rows are keyed by
+        # the bank's reference, so the second one adds nothing.
+        connection = self.connection()
+        account = self.account(connection, "a")
+        entries = [entry()]
+        with mock.patch("banking.client.fetch_transactions", side_effect=lambda *a, **k: iter(entries)):
+            first = services.sync_account(account, today=date(2026, 11, 30))
+            second = services.sync_account(account, today=date(2026, 11, 30))
+        self.assertEqual((first, second), (1, 0))
+        self.assertEqual(BankTransaction.objects.count(), 1)
