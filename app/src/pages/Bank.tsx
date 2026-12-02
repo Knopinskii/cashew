@@ -8,6 +8,7 @@ import {
   getBankConnections,
   getBanks,
   getMerchantRules,
+  removeBankConnection,
   setAccountWallet,
   startBankConnection,
   syncAccount,
@@ -102,6 +103,15 @@ export default function Bank() {
     }
   }
 
+  async function removeConnection(id: string) {
+    try {
+      await removeBankConnection(id);
+      await load();
+    } catch (err) {
+      setConnectError(describeError(err, "Could not remove the connection."));
+    }
+  }
+
   async function removeRule(id: string) {
     try {
       await deleteMerchantRule(id);
@@ -190,6 +200,30 @@ export default function Bank() {
                       </Button>
                     )}
                   </div>
+                  {c.accounts.length === 0 && (
+                    <div className="px-5 py-4 space-y-3">
+                      <p className="text-sm text-stone-600">
+                        {c.aspsp_name} approved the connection but did not share
+                        any account. Connect again and, at the bank, tick the
+                        account you want to share (an ordinary payment or
+                        current account).
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          disabled={connecting}
+                          onClick={() => connect(c.aspsp_name)}
+                        >
+                          Connect again
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          onClick={() => removeConnection(c.id)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                   <div className="divide-y divide-stone-50">
                     {c.accounts.map((a) => (
                       <div key={a.id} className="px-5 py-4 space-y-3">

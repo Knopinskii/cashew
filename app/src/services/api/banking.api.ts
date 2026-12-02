@@ -39,6 +39,13 @@ export async function getBankConnections() {
   });
 }
 
+export async function removeBankConnection(id: string) {
+  return apiRequest<void>({
+    url: `/api/banking/connections/${id}/`,
+    method: "DELETE",
+  });
+}
+
 export async function setAccountWallet(id: string, wallet: string | null) {
   return apiRequest<BankAccount>({
     url: `/api/banking/accounts/${id}/`,

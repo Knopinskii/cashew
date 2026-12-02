@@ -126,6 +126,25 @@ class ConnectionListView(generics.ListAPIView):
         return BankConnection.objects.filter(user=self.request.user).prefetch_related("accounts")
 
 
+class ConnectionDetailView(generics.DestroyAPIView):
+    """Remove a connection that has no accounts: the bank said yes but shared
+    nothing, so there is nothing to keep. Disconnecting a bank that has accounts
+    would also drop its imported history, so that is refused for now."""
+
+    def get_queryset(self):
+        return BankConnection.objects.filter(user=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        connection = self.get_object()
+        if connection.accounts.exists():
+            return Response(
+                {"detail": "This connection has accounts and cannot be removed here."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        connection.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class AccountView(generics.UpdateAPIView):
     """Pick which wallet an account's accepted transactions land in."""
 

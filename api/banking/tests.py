@@ -817,3 +817,45 @@ class AutoBookReviewTests(TestCase):
         self.sync([self.lidl(), entry(reference="r2", creditor={"name": "Mystery Shop"})])
         self.assertEqual(self.client.get("/api/banking/summary/").json(), {"pending": 1, "to_check": 1})
         self.assertEqual(self.stranger_client.get("/api/banking/summary/").json(), {"pending": 0, "to_check": 0})
+
+
+class EmptyConnectionTests(TestCase):
+    """A bank can approve the connection and still share no accounts."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(username="empty", email="empty@example.com", password="x")
+        self.stranger = User.objects.create_user(username="intruder2", email="intruder2@example.com", password="x")
+        self.empty = BankConnection.objects.create(
+            user=self.me, aspsp_name="S-Pankki", aspsp_country="FI", session_id="e",
+            valid_until="2099-01-01T00:00:00Z",
+        )
+        self.full = BankConnection.objects.create(
+            user=self.me, aspsp_name="Aktia", aspsp_country="FI", session_id="f",
+            valid_until="2099-01-01T00:00:00Z",
+        )
+        BankAccount.objects.create(connection=self.full, uid="a")
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+
+    def test_an_empty_connection_can_be_removed(self):
+        self.assertEqual(self.client.delete(f"/api/banking/connections/{self.empty.pk}/").status_code, 204)
+        self.assertFalse(BankConnection.objects.filter(pk=self.empty.pk).exists())
+
+    def test_a_connection_with_accounts_is_not_removed(self):
+        response = self.client.delete(f"/api/banking/connections/{self.full.pk}/")
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(BankConnection.objects.filter(pk=self.full.pk).exists())
+
+    def test_someone_elses_connection_does_not_exist_for_me(self):
+        other = APIClient()
+        other.force_authenticate(self.stranger)
+        self.assertEqual(other.delete(f"/api/banking/connections/{self.empty.pk}/").status_code, 404)
+        self.assertTrue(BankConnection.objects.filter(pk=self.empty.pk).exists())
+
+    def test_the_callback_reports_a_session_with_no_accounts_as_it_is(self):
+        state = signing.dumps({"user": str(self.me.pk), "bank": "S-Pankki", "country": "FI"}, salt=views.STATE_SALT)
+        session = {"session_id": "none", "access": {"valid_until": "2027-03-01T00:00:00Z"}, "accounts": []}
+        with mock.patch("banking.client.create_session", return_value=session):
+            response = self.client.post("/api/banking/callback/", {"code": "c", "state": state})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["accounts"], [])
