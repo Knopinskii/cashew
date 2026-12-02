@@ -42,8 +42,13 @@ export default function StatsPage() {
 
   // A fixed cost has no meaningful progress bar: it is either paid or it is
   // not, and a bar that jumps from empty to full teaches nothing.
-  const fixed = stats.filter((s) => s.category_type === "stable");
-  const varying = stats.filter((s) => s.category_type !== "stable");
+  // Biggest limit first, so the category that matters most for the month
+  // (Everyday) leads its group instead of following alphabetical luck.
+  const byLimit = (a: Stats, b: Stats) =>
+    (b.monthly_limit ?? 0) - (a.monthly_limit ?? 0) ||
+    a.category_name.localeCompare(b.category_name);
+  const fixed = stats.filter((s) => s.category_type === "stable").sort(byLimit);
+  const varying = stats.filter((s) => s.category_type !== "stable").sort(byLimit);
 
   // A fixed cost with no limit set still counts as covered once it is paid,
   // so it does not drag the expected total down to nothing.
@@ -110,34 +115,6 @@ export default function StatsPage() {
                  the card look assembled from parts. */
               <div className="bg-white rounded-2xl shadow-sm p-5">
                 <div className="space-y-3">
-                  {fixed.length > 0 && (
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="text-xs font-medium text-stone-400 uppercase tracking-wide">
-                        Fixed
-                      </span>
-                      <span className="flex items-baseline gap-3">
-                        {/* A count, not a bar: for an obligation the question is
-                            whether it is settled, not how full it is. */}
-                        <span
-                          className={`text-xs font-medium tabular-nums ${
-                            fixedPaid === fixed.length
-                              ? "text-emerald-600"
-                              : "text-stone-400"
-                          }`}
-                        >
-                          {fixedPaid}/{fixed.length} paid
-                        </span>
-                        <span className="text-sm font-semibold text-stone-900 tabular-nums">
-                          {money(fixedSpent)}
-                          <span className="font-normal text-stone-400">
-                            {" / "}
-                            {money(fixedExpected)}
-                          </span>
-                        </span>
-                      </span>
-                    </div>
-                  )}
-
                   {varyingWithLimit.length > 0 && (
                     <div className="space-y-2">
                       <div className="flex items-baseline justify-between gap-3">
@@ -186,6 +163,34 @@ export default function StatsPage() {
                       )}
                     </div>
                   )}
+
+                  {fixed.length > 0 && (
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="text-xs font-medium text-stone-400 uppercase tracking-wide">
+                        Fixed
+                      </span>
+                      <span className="flex items-baseline gap-3">
+                        {/* A count, not a bar: for an obligation the question is
+                            whether it is settled, not how full it is. */}
+                        <span
+                          className={`text-xs font-medium tabular-nums ${
+                            fixedPaid === fixed.length
+                              ? "text-emerald-600"
+                              : "text-stone-400"
+                          }`}
+                        >
+                          {fixedPaid}/{fixed.length} paid
+                        </span>
+                        <span className="text-sm font-semibold text-stone-900 tabular-nums">
+                          {money(fixedSpent)}
+                          <span className="font-normal text-stone-400">
+                            {" / "}
+                            {money(fixedExpected)}
+                          </span>
+                        </span>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-baseline justify-between gap-3 mt-4 pt-4 border-t border-stone-100">
@@ -199,79 +204,6 @@ export default function StatsPage() {
                       {money(totalExpected)}
                     </span>
                   </span>
-                </div>
-              </div>
-            )}
-
-            {fixed.length > 0 && (
-              <div>
-                <p className="text-xs font-medium text-stone-400 uppercase tracking-widest mb-2 px-1">
-                  Fixed
-                </p>
-                <div className="bg-white rounded-2xl shadow-sm overflow-hidden divide-y divide-stone-50">
-                  {fixed.map((item) => {
-                    const spent = item.spent ?? 0;
-                    const expected = expectedOf(item);
-                    const settled = spent > 0 && spent >= expected;
-                    const partial = spent > 0 && !settled;
-                    return (
-                      <div
-                        key={item.category_name}
-                        className={`px-4 py-3.5 flex items-center gap-3 ${
-                          settled ? "bg-emerald-50/60" : ""
-                        }`}
-                      >
-                        <span
-                          className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs ${
-                            settled
-                              ? "bg-emerald-500 text-white"
-                              : partial
-                                ? "border-2 border-amber-400 text-transparent"
-                                : "border-2 border-dashed border-stone-200 text-transparent"
-                          }`}
-                        >
-                          ✓
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`text-sm font-medium truncate ${
-                              settled ? "text-emerald-900" : "text-stone-800"
-                            }`}
-                          >
-                            {item.category_name}
-                          </p>
-                          <p
-                            className={`text-xs ${
-                              settled
-                                ? "text-emerald-600"
-                                : partial
-                                  ? "text-amber-600"
-                                  : "text-stone-400"
-                            }`}
-                          >
-                            {settled
-                              ? "paid this month"
-                              : partial
-                                ? `partly paid · usually ${money(expected)}`
-                                : expected > 0
-                                  ? `not paid yet · usually ${money(expected)}`
-                                  : "not paid yet"}
-                          </p>
-                        </div>
-                        <span
-                          className={`text-sm font-semibold shrink-0 tabular-nums ${
-                            settled
-                              ? "text-emerald-700"
-                              : partial
-                                ? "text-stone-900"
-                                : "text-stone-300"
-                          }`}
-                        >
-                          {spent > 0 ? money(spent) : "—"}
-                        </span>
-                      </div>
-                    );
-                  })}
                 </div>
               </div>
             )}
@@ -350,6 +282,79 @@ export default function StatsPage() {
                                 ? "Limit reached"
                                 : `${money(-left)} over the limit`}
                         </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {fixed.length > 0 && (
+              <div>
+                <p className="text-xs font-medium text-stone-400 uppercase tracking-widest mb-2 px-1">
+                  Fixed
+                </p>
+                <div className="bg-white rounded-2xl shadow-sm overflow-hidden divide-y divide-stone-50">
+                  {fixed.map((item) => {
+                    const spent = item.spent ?? 0;
+                    const expected = expectedOf(item);
+                    const settled = spent > 0 && spent >= expected;
+                    const partial = spent > 0 && !settled;
+                    return (
+                      <div
+                        key={item.category_name}
+                        className={`px-4 py-3.5 flex items-center gap-3 ${
+                          settled ? "bg-emerald-50/60" : ""
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs ${
+                            settled
+                              ? "bg-emerald-500 text-white"
+                              : partial
+                                ? "border-2 border-amber-400 text-transparent"
+                                : "border-2 border-dashed border-stone-200 text-transparent"
+                          }`}
+                        >
+                          ✓
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`text-sm font-medium truncate ${
+                              settled ? "text-emerald-900" : "text-stone-800"
+                            }`}
+                          >
+                            {item.category_name}
+                          </p>
+                          <p
+                            className={`text-xs ${
+                              settled
+                                ? "text-emerald-600"
+                                : partial
+                                  ? "text-amber-600"
+                                  : "text-stone-400"
+                            }`}
+                          >
+                            {settled
+                              ? "paid this month"
+                              : partial
+                                ? `partly paid · usually ${money(expected)}`
+                                : expected > 0
+                                  ? `not paid yet · usually ${money(expected)}`
+                                  : "not paid yet"}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-sm font-semibold shrink-0 tabular-nums ${
+                            settled
+                              ? "text-emerald-700"
+                              : partial
+                                ? "text-stone-900"
+                                : "text-stone-300"
+                          }`}
+                        >
+                          {spent > 0 ? money(spent) : "—"}
+                        </span>
                       </div>
                     );
                   })}
