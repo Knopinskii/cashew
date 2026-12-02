@@ -44,6 +44,25 @@ class BankAccount(BaseModel):
         ]
 
 
+class MerchantRule(BaseModel):
+    """'Shops whose name starts with this go in that category.' Created when the
+    user accepts a transaction and chooses to remember the shop."""
+
+    user = models.ForeignKey(
+        "users.User", on_delete=models.CASCADE, related_name="merchant_rules"
+    )
+    # Normalised beginning of a counterparty name; see banking.merchants.
+    pattern = models.CharField(max_length=100)
+    category = models.ForeignKey("finance.ExpenseCategory", on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "pattern"], name="unique_pattern_per_user"
+            )
+        ]
+
+
 class BankTransaction(BaseModel):
     """What the bank reported, kept apart from finance.Transaction on purpose:
     a Transaction needs a category and a freshly imported row has none yet.

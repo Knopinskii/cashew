@@ -15,7 +15,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from banking import client, services, views
-from banking.models import BankAccount, BankConnection, BankTransaction
+from banking.merchants import best_rule, normalize, suggest_pattern
+from banking.models import BankAccount, BankConnection, BankTransaction, MerchantRule
 from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction, Wallet
 
 User = get_user_model()
@@ -411,3 +412,141 @@ class SyncBanksCommandTests(TestCase):
             second = services.sync_account(account, today=date(2026, 11, 30))
         self.assertEqual((first, second), (1, 0))
         self.assertEqual(BankTransaction.objects.count(), 1)
+
+
+class MerchantMatchingTests(TestCase):
+    def test_normalising_meets_the_ways_a_bank_spells_one_shop(self):
+        self.assertEqual(normalize("K-market Kartanonkoski 12"), "k market kartanonkoski")
+        self.assertEqual(normalize("K MARKET  KARTANONKOSKI"), "k market kartanonkoski")
+        self.assertEqual(normalize("Revolut**8131*"), "revolut")
+        self.assertEqual(normalize(None), "")
+
+    def test_a_chain_spelled_four_ways_gets_one_suggested_pattern(self):
+        names = ["LIDLVANTAATAMMISTO", "LIDLMAVERICK", "Lidl Vantaa-Tammisto", "LIDLHELSINKISORNAINEN"]
+        for name in names:
+            self.assertEqual(suggest_pattern(name, names), "lidl", name)
+
+    def test_a_shop_nobody_else_resembles_gets_its_whole_name(self):
+        self.assertEqual(suggest_pattern("Telia Finland Oyj", ["Lidl Espoo", "Alepa Backas"]), "telia finland oyj")
+
+    def test_the_longest_matching_rule_wins(self):
+        class Rule:
+            def __init__(self, pattern):
+                self.pattern = pattern
+
+        general, specific = Rule("lidl"), Rule("lidl vantaa")
+        self.assertIs(best_rule([general, specific], "Lidl Vantaa-Tammisto"), specific)
+        self.assertIs(best_rule([general, specific], "LIDLMAVERICK"), general)
+        self.assertIsNone(best_rule([general, specific], "Alepa Backas"))
+        self.assertIsNone(best_rule([general], ""))
+
+
+class MerchantRuleApiTests(TestCase):
+    def setUp(self):
+        self.me = User.objects.create_user(username="me", email="me@example.com", password="x")
+        self.stranger = User.objects.create_user(username="other", email="o@example.com", password="x")
+        self.wallet = Wallet.objects.create(user=self.me, name="Main")
+        self.food = ExpenseCategory.objects.create(user=self.me, name="Food")
+        self.fuel = ExpenseCategory.objects.create(user=self.me, name="Fuel")
+        self.salary = IncomeCategory.objects.create(user=self.me, name="Salary")
+        connection = BankConnection.objects.create(
+            user=self.me, aspsp_name="Aktia", aspsp_country="FI", session_id="s",
+            valid_until="2099-01-01T00:00:00Z",
+        )
+        self.account = BankAccount.objects.create(connection=connection, uid="a", currency="EUR", wallet=self.wallet)
+        self.rows = {}
+        for index, name in enumerate(
+            ["LIDLVANTAATAMMISTO", "LIDLMAVERICK", "Lidl Vantaa-Tammisto", "Telia Finland Oyj", "Alepa Backas"]
+        ):
+            self.rows[name] = BankTransaction.objects.create(
+                account=self.account, external_id=f"e{index}", booked_on="2026-11-20",
+                amount="10.00", currency="EUR", direction="out", counterparty=name,
+            )
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+        self.stranger_client = APIClient()
+        self.stranger_client.force_authenticate(self.stranger)
+
+    def accept(self, name, category=None, **extra):
+        return self.client.post(
+            f"/api/banking/inbox/{self.rows[name].pk}/accept/",
+            {"category": str((category or self.food).pk), **extra},
+        )
+
+    def inbox(self, client=None):
+        return {r["counterparty"]: r for r in (client or self.client).get("/api/banking/inbox/").json()["results"]}
+
+    def test_the_inbox_suggests_a_pattern_for_a_chain_with_variants(self):
+        row = self.inbox()["LIDLVANTAATAMMISTO"]
+        self.assertEqual(row["suggested_pattern"], "lidl")
+        self.assertIsNone(row["suggested_category"])
+
+    def test_remembering_a_shop_pre_fills_every_variant_in_the_inbox(self):
+        self.assertEqual(self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl").status_code, 200)
+        rest = self.inbox()
+        for name in ("LIDLMAVERICK", "Lidl Vantaa-Tammisto"):
+            self.assertEqual(rest[name]["suggested_category"], str(self.food.pk), name)
+            self.assertIsNone(rest[name]["suggested_pattern"], "already remembered")
+        self.assertIsNone(rest["Alepa Backas"]["suggested_category"])
+
+    def test_a_pattern_that_is_not_the_start_of_this_shop_is_refused_and_nothing_is_booked(self):
+        response = self.accept("LIDLVANTAATAMMISTO", remember_pattern="alepa")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Transaction.objects.count(), 0)
+        self.assertEqual(MerchantRule.objects.count(), 0)
+
+    def test_a_pattern_too_short_to_be_safe_is_refused(self):
+        self.assertEqual(self.accept("LIDLVANTAATAMMISTO", remember_pattern="li").status_code, 400)
+
+    def test_accepting_again_with_another_category_corrects_the_rule(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        self.accept("LIDLMAVERICK", category=self.fuel, remember_pattern="lidl")
+        self.assertEqual(MerchantRule.objects.get().category, self.fuel)
+
+    def test_accept_suggested_books_only_what_a_rule_covers(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        response = self.client.post("/api/banking/inbox/accept-suggested/")
+        self.assertEqual(response.json(), {"accepted": 2, "skipped": 0})
+        self.assertEqual(Transaction.objects.filter(category=self.food).count(), 3)
+        self.assertEqual(
+            sorted(self.inbox()), ["Alepa Backas", "Telia Finland Oyj"], "uncovered rows stay pending"
+        )
+
+    def test_accept_suggested_skips_rows_it_cannot_book_instead_of_failing(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        BankAccount.objects.update(wallet=None)
+        response = self.client.post("/api/banking/inbox/accept-suggested/")
+        self.assertEqual(response.json(), {"accepted": 0, "skipped": 2})
+
+    def test_the_preview_counts_what_a_pattern_would_catch(self):
+        def matches(pattern):
+            response = self.client.get("/api/banking/rules/preview/", {"pattern": pattern})
+            return response.json()["matches"]
+
+        self.assertEqual(matches("lidl"), 3)
+        self.assertEqual(matches("lidl vantaa"), 1)
+        self.assertEqual(matches("zz"), 0)
+
+    def test_rules_are_private_to_their_owner(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        self.assertEqual(self.stranger_client.get("/api/banking/rules/").json(), [])
+        # And they never apply to someone else's inbox.
+        self.assertEqual(self.stranger_client.post("/api/banking/inbox/accept-suggested/").json(), {"accepted": 0, "skipped": 0})
+
+    def test_only_the_owner_can_delete_a_rule(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        rule = MerchantRule.objects.get()
+        self.assertEqual(self.stranger_client.delete(f"/api/banking/rules/{rule.pk}/").status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/banking/rules/{rule.pk}/").status_code, 204)
+        self.assertEqual(MerchantRule.objects.count(), 0)
+
+    def test_money_coming_in_cannot_be_remembered_as_a_shop(self):
+        incoming = BankTransaction.objects.create(
+            account=self.account, external_id="in", booked_on="2026-11-25", amount="2000",
+            currency="EUR", direction="in", counterparty="Employer Oy",
+        )
+        response = self.client.post(
+            f"/api/banking/inbox/{incoming.pk}/accept/",
+            {"category": str(self.salary.pk), "remember_pattern": "employer"},
+        )
+        self.assertEqual(response.status_code, 400)

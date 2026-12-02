@@ -4,15 +4,17 @@ import { Button, Card } from "../components/ui";
 import Navbar from "../components/Navbar";
 import { ErrorState, SettingsSkeleton } from "../components/StateViews";
 import {
+  deleteMerchantRule,
   getBankConnections,
   getBanks,
+  getMerchantRules,
   setAccountWallet,
   startBankConnection,
   syncAccount,
 } from "../services/api/banking.api";
 import { getWallets } from "../services/api/wallet.api";
 import { describeError } from "../services/api/errors";
-import type { BankConnection, Wallet } from "../types";
+import type { BankConnection, MerchantRule, Wallet } from "../types";
 
 const COUNTRY = "FI";
 
@@ -30,6 +32,7 @@ function formatDate(iso: string) {
 export default function Bank() {
   const [connections, setConnections] = useState<BankConnection[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [rules, setRules] = useState<MerchantRule[]>([]);
   const [banks, setBanks] = useState<string[]>([]);
   const [bank, setBank] = useState("");
   const [loading, setLoading] = useState(true);
@@ -44,12 +47,14 @@ export default function Bank() {
     setLoading(true);
     setLoadError("");
     try {
-      const [conns, ws] = await Promise.all([
+      const [conns, ws, rs] = await Promise.all([
         getBankConnections(),
         getWallets(),
+        getMerchantRules(),
       ]);
       setConnections(conns);
       setWallets(ws);
+      setRules(rs);
     } catch (err) {
       setLoadError(describeError(err, "Could not load the bank settings."));
     } finally {
@@ -94,6 +99,15 @@ export default function Bank() {
         ...n,
         [accountId]: describeError(err, "Could not save the wallet."),
       }));
+    }
+  }
+
+  async function removeRule(id: string) {
+    try {
+      await deleteMerchantRule(id);
+      setRules((current) => current.filter((r) => r.id !== id));
+    } catch (err) {
+      setConnectError(describeError(err, "Could not remove the rule."));
     }
   }
 
@@ -223,6 +237,36 @@ export default function Bank() {
                 </Card>
               );
             })}
+
+            {rules.length > 0 && (
+              <Card>
+                <div className="px-5 py-4 border-b border-stone-50">
+                  <h2 className="text-sm font-semibold text-stone-900">
+                    Remembered shops
+                  </h2>
+                  <p className="text-xs text-stone-400 mt-0.5">
+                    Payments from these arrive in the inbox with their category
+                    already chosen, ready to confirm. Remove one if it is wrong.
+                  </p>
+                </div>
+                <div className="divide-y divide-stone-50">
+                  {rules.map((r) => (
+                    <div
+                      key={r.id}
+                      className="px-5 py-3 flex items-center justify-between gap-3"
+                    >
+                      <p className="text-sm text-stone-700 min-w-0 truncate">
+                        <span className="font-medium">{r.pattern}…</span>
+                        <span className="text-stone-400"> → {r.category_name}</span>
+                      </p>
+                      <Button variant="secondary" onClick={() => removeRule(r.id)}>
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
 
             <Card>
               <div className="px-5 py-4 space-y-3">

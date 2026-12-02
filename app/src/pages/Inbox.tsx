@@ -9,8 +9,10 @@ import {
 } from "../components/StateViews";
 import {
   acceptBankTransaction,
+  acceptSuggested,
   getInbox,
   ignoreBankTransaction,
+  previewMerchantRule,
 } from "../services/api/banking.api";
 import { getExpenseCategories } from "../services/api/expense.api";
 import { getIncomeCategories } from "../services/api/income.api";
@@ -21,6 +23,164 @@ import type { BankTransaction, ExpenseCategory, IncomeCategory } from "../types"
 const selectClass =
   "border border-stone-200 rounded-2xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 min-w-0";
 
+function InboxRow({
+  row,
+  options,
+  onDone,
+}: {
+  row: BankTransaction;
+  options: { id: string; name: string }[];
+  onDone: (id: string) => void;
+}) {
+  const incoming = row.direction === "in";
+  // A remembered shop arrives with its category already chosen.
+  const [category, setCategory] = useState(row.suggested_category ?? "");
+  const [remember, setRemember] = useState(true);
+  const [pattern, setPattern] = useState(row.suggested_pattern ?? "");
+  const [others, setOthers] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const canRemember =
+    !incoming && !row.suggested_category && Boolean(row.suggested_pattern);
+
+  // How many other waiting payments this pattern would also cover, so a pattern
+  // that is too broad (every MobilePay payment, say) is visible before saving.
+  useEffect(() => {
+    if (!canRemember || !remember || pattern.length < 3) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      previewMerchantRule(pattern)
+        .then(({ matches }) => {
+          if (!cancelled) setOthers(matches);
+        })
+        .catch(() => {
+          if (!cancelled) setOthers(null);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [canRemember, remember, pattern]);
+
+  async function accept() {
+    setBusy(true);
+    setError("");
+    try {
+      await acceptBankTransaction(
+        row.id,
+        category,
+        canRemember && remember ? pattern : undefined,
+      );
+      onDone(row.id);
+    } catch (err) {
+      setError(describeError(err, "Could not save this one. Try again."));
+      setBusy(false);
+    }
+  }
+
+  async function skip() {
+    setBusy(true);
+    setError("");
+    try {
+      await ignoreBankTransaction(row.id);
+      onDone(row.id);
+    } catch (err) {
+      setError(describeError(err, "Could not skip this one. Try again."));
+      setBusy(false);
+    }
+  }
+
+  const amount = formatMoney(
+    (incoming ? 1 : -1) * Number(row.amount),
+    row.currency,
+  );
+
+  return (
+    <Card>
+      <div className="px-5 py-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-800 truncate">
+              {row.counterparty || row.description || "Unknown"}
+            </p>
+            <p className="text-xs text-stone-400 mt-0.5">
+              {row.booked_on}
+              {row.counterparty && row.description
+                ? ` · ${row.description}`
+                : ""}
+            </p>
+          </div>
+          <p
+            className={`text-sm font-semibold tabular-nums shrink-0 ${
+              incoming ? "text-emerald-600" : "text-stone-800"
+            }`}
+          >
+            {amount}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            className={`${selectClass} flex-1`}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="">Choose a category</option>
+            {options.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <Button disabled={!category || busy} onClick={accept}>
+            Add
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={skip}>
+            Skip
+          </Button>
+        </div>
+
+        {row.suggested_category && category === row.suggested_category && (
+          <p className="text-xs text-amber-700">Remembered from before</p>
+        )}
+
+        {canRemember && category && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-stone-500">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              Remember shops starting with
+            </label>
+            {remember && (
+              <>
+                <input
+                  className="border border-stone-200 rounded-xl px-2 py-1 text-xs w-36 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  value={pattern}
+                  onChange={(e) => setPattern(e.target.value.toLowerCase())}
+                />
+                {others !== null && (
+                  <span className="text-stone-400">
+                    {others > 1
+                      ? `also covers ${others - 1} more waiting`
+                      : "no others waiting"}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {error && <p className="text-xs text-rose-500">{error}</p>}
+      </div>
+    </Card>
+  );
+}
+
 export default function Inbox() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<BankTransaction[]>([]);
@@ -28,9 +188,8 @@ export default function Inbox() {
   const [incomeCategories, setIncomeCategories] = useState<IncomeCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [chosen, setChosen] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
-  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkNote, setBulkNote] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,23 +214,36 @@ export default function Inbox() {
     load();
   }, [load]);
 
-  async function resolve(row: BankTransaction, action: "accept" | "ignore") {
-    setBusy(row.id);
-    setRowErrors((e) => ({ ...e, [row.id]: "" }));
+  // After a row is handled the others may have new suggestions (a shop was just
+  // remembered), so the list is re-read, but quietly: no skeleton, and only rows
+  // whose suggestion changed are rebuilt, so what is half typed elsewhere stays.
+  const refresh = useCallback(async () => {
     try {
-      if (action === "accept") {
-        await acceptBankTransaction(row.id, chosen[row.id]);
-      } else {
-        await ignoreBankTransaction(row.id);
-      }
-      setRows((current) => current.filter((r) => r.id !== row.id));
+      setRows(await getInbox());
+    } catch {
+      // The row was saved; a stale list is better than an error over it.
+    }
+  }, []);
+
+  const remembered = rows.filter(
+    (r) => r.direction === "out" && r.suggested_category,
+  ).length;
+
+  async function acceptAllRemembered() {
+    setBulkBusy(true);
+    setBulkNote("");
+    try {
+      const { accepted, skipped } = await acceptSuggested();
+      setBulkNote(
+        skipped
+          ? `Added ${accepted}. ${skipped} could not be added: check the wallet on the bank page.`
+          : `Added ${accepted}.`,
+      );
+      await refresh();
     } catch (err) {
-      setRowErrors((e) => ({
-        ...e,
-        [row.id]: describeError(err, "Could not save this one. Try again."),
-      }));
+      setBulkNote(describeError(err, "Could not add them. Try again."));
     } finally {
-      setBusy(null);
+      setBulkBusy(false);
     }
   }
 
@@ -91,6 +263,9 @@ export default function Inbox() {
               actionLabel="Bank connection"
               onAction={() => navigate("/bank")}
             />
+            {bulkNote && (
+              <p className="text-xs text-stone-500 text-center pb-4">{bulkNote}</p>
+            )}
           </Card>
         ) : (
           <>
@@ -102,72 +277,32 @@ export default function Inbox() {
                 Bank connection
               </Link>
             </div>
-            {rows.map((row) => {
-              const incoming = row.direction === "in";
-              const options = incoming ? incomeCategories : expenseCategories;
-              const amount = formatMoney(
-                (incoming ? 1 : -1) * Number(row.amount),
-                row.currency,
-              );
-              return (
-                <Card key={row.id}>
-                  <div className="px-5 py-4 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-stone-800 truncate">
-                          {row.counterparty || row.description || "Unknown"}
-                        </p>
-                        <p className="text-xs text-stone-400 mt-0.5">
-                          {row.booked_on}
-                          {row.counterparty && row.description
-                            ? ` · ${row.description}`
-                            : ""}
-                        </p>
-                      </div>
-                      <p
-                        className={`text-sm font-semibold tabular-nums shrink-0 ${
-                          incoming ? "text-emerald-600" : "text-stone-800"
-                        }`}
-                      >
-                        {amount}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        className={`${selectClass} flex-1`}
-                        value={chosen[row.id] ?? ""}
-                        onChange={(e) =>
-                          setChosen((c) => ({ ...c, [row.id]: e.target.value }))
-                        }
-                      >
-                        <option value="">Choose a category</option>
-                        {options.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                      <Button
-                        disabled={!chosen[row.id] || busy === row.id}
-                        onClick={() => resolve(row, "accept")}
-                      >
-                        Add
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={busy === row.id}
-                        onClick={() => resolve(row, "ignore")}
-                      >
-                        Skip
-                      </Button>
-                    </div>
-                    {rowErrors[row.id] && (
-                      <p className="text-xs text-rose-500">{rowErrors[row.id]}</p>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
+
+            {remembered > 0 && (
+              <Card>
+                <div className="px-5 py-4 flex items-center justify-between gap-3">
+                  <p className="text-sm text-stone-600">
+                    {remembered} {remembered === 1 ? "payment is" : "payments are"} from
+                    shops you have sorted before.
+                  </p>
+                  <Button disabled={bulkBusy} onClick={acceptAllRemembered}>
+                    {bulkBusy ? "Adding…" : `Add ${remembered}`}
+                  </Button>
+                </div>
+              </Card>
+            )}
+            {bulkNote && (
+              <p className="text-xs text-stone-500 px-1">{bulkNote}</p>
+            )}
+
+            {rows.map((row) => (
+              <InboxRow
+                key={`${row.id}:${row.suggested_category ?? ""}`}
+                row={row}
+                options={row.direction === "in" ? incomeCategories : expenseCategories}
+                onDone={refresh}
+              />
+            ))}
           </>
         )}
       </div>

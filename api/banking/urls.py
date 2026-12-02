@@ -10,6 +10,10 @@ urlpatterns = [
     path("accounts/<uuid:pk>/", views.AccountView.as_view()),
     path("accounts/<uuid:pk>/sync/", views.SyncView.as_view()),
     path("inbox/", views.InboxView.as_view()),
+    path("inbox/accept-suggested/", views.AcceptSuggestedView.as_view()),
     path("inbox/<uuid:pk>/accept/", views.AcceptView.as_view()),
+    path("rules/", views.RuleListView.as_view()),
+    path("rules/preview/", views.RulePreviewView.as_view()),
+    path("rules/<uuid:pk>/", views.RuleDetailView.as_view()),
     path("inbox/<uuid:pk>/ignore/", views.IgnoreView.as_view()),
 ]
