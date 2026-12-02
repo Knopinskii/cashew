@@ -386,3 +386,15 @@ class AdminExposureTests(TestCase):
             if admin.site.is_registered(model)
         ]
         self.assertEqual(leaked, [], "finance models must not be in the admin")
+
+
+class StatsPositionTests(TestCase):
+    def test_stats_reports_the_category_position_for_the_plan_page(self):
+        user = User.objects.create_user(username="orderer", email="orderer@example.com", password="x")
+        ExpenseCategory.objects.create(user=user, name="Everyday", position=1)
+        ExpenseCategory.objects.create(user=user, name="Misc")
+        client = APIClient()
+        client.force_authenticate(user)
+        payload = {row["category_name"]: row for row in client.get("/api/finance/stats/").json()}
+        self.assertEqual(payload["Everyday"]["position"], 1)
+        self.assertEqual(payload["Misc"]["position"], 0, "no preference by default")

@@ -126,6 +126,8 @@ export interface Stats {
   // The stats endpoint returns plain numbers, not the strings DRF serializers
   // produce for Decimal fields elsewhere. spent falls back to 0 server-side.
   monthly_limit: number | null;
+  // 1, 2, 3... come first in that order; 0 means no preference.
+  position: number;
   spent: number;
 }
 
