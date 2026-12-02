@@ -157,4 +157,15 @@ export interface BankTransaction {
   description: string;
   mcc: string;
   status: "pending" | "accepted" | "ignored";
+  // Set by the inbox endpoint for money-out rows: the category a remembered
+  // shop already points to, or a suggested beginning of the name to remember.
+  suggested_category?: string | null;
+  suggested_pattern?: string | null;
+}
+
+export interface MerchantRule {
+  id: string;
+  pattern: string;
+  category: string;
+  category_name: string;
 }

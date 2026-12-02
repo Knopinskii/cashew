@@ -2,6 +2,7 @@ import type {
   BankAccount,
   BankConnection,
   BankTransaction,
+  MerchantRule,
 } from "../../types";
 import { apiRequest, apiRequestAll } from "./apiClient";
 
@@ -58,11 +59,46 @@ export async function getInbox() {
   });
 }
 
-export async function acceptBankTransaction(id: string, category: string) {
+export async function acceptBankTransaction(
+  id: string,
+  category: string,
+  rememberPattern?: string,
+) {
   return apiRequest<BankTransaction>({
     url: `/api/banking/inbox/${id}/accept/`,
     method: "POST",
-    data: { category },
+    data: rememberPattern
+      ? { category, remember_pattern: rememberPattern }
+      : { category },
+  });
+}
+
+export async function acceptSuggested() {
+  return apiRequest<{ accepted: number; skipped: number }>({
+    url: "/api/banking/inbox/accept-suggested/",
+    method: "POST",
+  });
+}
+
+export async function getMerchantRules() {
+  return apiRequest<MerchantRule[]>({
+    url: "/api/banking/rules/",
+    method: "GET",
+  });
+}
+
+export async function deleteMerchantRule(id: string) {
+  return apiRequest<void>({
+    url: `/api/banking/rules/${id}/`,
+    method: "DELETE",
+  });
+}
+
+export async function previewMerchantRule(pattern: string) {
+  return apiRequest<{ matches: number }>({
+    url: "/api/banking/rules/preview/",
+    method: "GET",
+    params: { pattern },
   });
 }
 

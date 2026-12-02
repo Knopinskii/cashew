@@ -11,7 +11,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from banking import client, services
-from banking.models import BankAccount, BankConnection, BankTransaction
+from banking.merchants import MIN_PATTERN, best_rule, normalize
+from banking.models import BankAccount, BankConnection, BankTransaction, MerchantRule
 from banking.serializers import (
     AcceptSerializer,
     BankAccountSerializer,
@@ -19,6 +20,7 @@ from banking.serializers import (
     BankTransactionSerializer,
     CallbackSerializer,
     ConnectSerializer,
+    MerchantRuleSerializer,
 )
 from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction
 
@@ -165,6 +167,19 @@ class InboxView(generics.ListAPIView):
             account__connection__user=self.request.user, status=wanted
         )
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        user = self.request.user
+        context["rules"] = list(MerchantRule.objects.filter(user=user))
+        # Every name the user has seen, so a suggested pattern can be one that
+        # other shops of the same chain share.
+        context["names"] = set(
+            BankTransaction.objects.filter(
+                account__connection__user=user, direction=BankTransaction.OUT
+            ).values_list("counterparty", flat=True)
+        )
+        return context
+
 
 def _pending_row(request, pk):
     return get_object_or_404(
@@ -172,6 +187,39 @@ def _pending_row(request, pk):
         pk=pk,
         account__connection__user=request.user,
     )
+
+
+def _book(user, row, category):
+    """Turn a pending bank row into a real Transaction or Income. The caller has
+    already checked the wallet, the currency and the category."""
+    wallet = row.account.wallet
+    fields = {
+        "user": user,
+        "category": category,
+        "amount": row.amount,
+        "note": row.counterparty[:30],
+        "date": row.booked_on,
+        "wallet": wallet,
+    }
+    if row.direction == BankTransaction.OUT:
+        row.transaction = Transaction.objects.create(**fields)
+    else:
+        row.income = Income.objects.create(**fields)
+    row.status = BankTransaction.ACCEPTED
+    row.save()
+
+
+def _wallet_problem(user, row):
+    """Why this row cannot be booked yet, or None."""
+    wallet = row.account.wallet
+    if wallet is None or wallet.user_id != user.id:
+        return "Choose a wallet for this bank account first."
+    if row.currency != wallet.currency:
+        return (
+            f"This transaction is in {row.currency} but the wallet is in "
+            f"{wallet.currency}. Choose a {row.currency} wallet for the account."
+        )
+    return None
 
 
 class AcceptView(APIView):
@@ -184,20 +232,9 @@ class AcceptView(APIView):
 
         if row.status != BankTransaction.PENDING:
             return Response({"detail": "Already handled."}, status=status.HTTP_409_CONFLICT)
-        wallet = row.account.wallet
-        if wallet is None or wallet.user_id != request.user.id:
-            return Response(
-                {"detail": "Choose a wallet for this bank account first."}, status=400
-            )
-
-        if row.currency != wallet.currency:
-            return Response(
-                {
-                    "detail": f"This transaction is in {row.currency} but the wallet is in "
-                    f"{wallet.currency}. Choose a {row.currency} wallet for the account."
-                },
-                status=400,
-            )
+        problem = _wallet_problem(request.user, row)
+        if problem:
+            return Response({"detail": problem}, status=400)
 
         outgoing = row.direction == BankTransaction.OUT
         categories = ExpenseCategory if outgoing else IncomeCategory
@@ -207,22 +244,76 @@ class AcceptView(APIView):
         if category is None:
             return Response({"category": ["Invalid category."]}, status=400)
 
+        pattern = normalize(data.validated_data.get("remember_pattern", ""))
+        if pattern:
+            if not outgoing:
+                return Response({"remember_pattern": ["Only shops you pay can be remembered."]}, status=400)
+            if len(pattern) < MIN_PATTERN or not normalize(row.counterparty).startswith(pattern):
+                return Response(
+                    {"remember_pattern": ["It must be the beginning of this shop's name."]},
+                    status=400,
+                )
+
         with db_transaction.atomic():
-            fields = {
-                "user": request.user,
-                "category": category,
-                "amount": row.amount,
-                "note": row.counterparty[:30],
-                "date": row.booked_on,
-                "wallet": wallet,
-            }
-            if outgoing:
-                row.transaction = Transaction.objects.create(**fields)
-            else:
-                row.income = Income.objects.create(**fields)
-            row.status = BankTransaction.ACCEPTED
-            row.save()
+            _book(request.user, row, category)
+            if pattern:
+                MerchantRule.objects.update_or_create(
+                    user=request.user, pattern=pattern, defaults={"category": category}
+                )
         return Response(BankTransactionSerializer(row).data)
+
+
+class AcceptSuggestedView(APIView):
+    """Book every pending payment that a remembered shop already covers."""
+
+    def post(self, request):
+        rules = list(MerchantRule.objects.filter(user=request.user).select_related("category"))
+        rows = BankTransaction.objects.filter(
+            account__connection__user=request.user,
+            status=BankTransaction.PENDING,
+            direction=BankTransaction.OUT,
+        ).select_related("account__wallet")
+
+        accepted = skipped = 0
+        with db_transaction.atomic():
+            for row in rows:
+                rule = best_rule(rules, row.counterparty)
+                if rule is None:
+                    continue
+                if _wallet_problem(request.user, row):
+                    skipped += 1
+                    continue
+                _book(request.user, row, rule.category)
+                accepted += 1
+        return Response({"accepted": accepted, "skipped": skipped})
+
+
+class RuleListView(generics.ListAPIView):
+    serializer_class = MerchantRuleSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return MerchantRule.objects.filter(user=self.request.user).select_related("category")
+
+
+class RuleDetailView(generics.DestroyAPIView):
+    def get_queryset(self):
+        return MerchantRule.objects.filter(user=self.request.user)
+
+
+class RulePreviewView(APIView):
+    """How many pending payments a pattern would catch, shown before saving."""
+
+    def get(self, request):
+        pattern = normalize(request.query_params.get("pattern", ""))
+        if len(pattern) < MIN_PATTERN:
+            return Response({"matches": 0})
+        names = BankTransaction.objects.filter(
+            account__connection__user=request.user,
+            status=BankTransaction.PENDING,
+            direction=BankTransaction.OUT,
+        ).values_list("counterparty", flat=True)
+        return Response({"matches": sum(normalize(n).startswith(pattern) for n in names)})
 
 
 class IgnoreView(APIView):
