@@ -69,12 +69,12 @@ export async function deleteExpenseCategory(id: string) {
 
 export async function updateExpenseCategory(
   id: string,
-  monthly_limit: string | null
+  changes: { name?: string; monthly_limit?: string | null }
 ) {
   return apiRequest<ExpenseCategory>({
     url: `/api/finance/expense-categories/${id}/`,
     method: "PATCH",
-    data: { monthly_limit },
+    data: changes,
   });
 }
 

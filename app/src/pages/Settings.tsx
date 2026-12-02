@@ -94,8 +94,10 @@ export default function Settings() {
   const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
   const [editingIncomeName, setEditingIncomeName] = useState("");
   const [incomeEditError, setIncomeEditError] = useState("");
-  const [editingLimitId, setEditingLimitId] = useState<string | null>(null);
-  const [editingLimitValue, setEditingLimitValue] = useState("");
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [editingExpenseName, setEditingExpenseName] = useState("");
+  const [editingExpenseLimit, setEditingExpenseLimit] = useState("");
+  const [expenseEditError, setExpenseEditError] = useState("");
 
   const [incomeCategories, setIncomeCategories] = useState<IncomeCategory[]>(
     [],
@@ -182,20 +184,38 @@ export default function Settings() {
     setExpenseCategories(await getExpenseCategories());
   }
 
-  function startEditingLimit(c: ExpenseCategory) {
-    setEditingLimitId(String(c.id));
-    setEditingLimitValue(c.monthly_limit ?? "");
+  function startEditingExpense(c: ExpenseCategory) {
+    setEditingExpenseId(String(c.id));
+    setEditingExpenseName(c.name);
+    setEditingExpenseLimit(c.monthly_limit ?? "");
+    setExpenseEditError("");
   }
 
-  async function handleSaveLimit(id: string) {
-    await updateExpenseCategory(id, editingLimitValue || null);
-    setExpenseCategories(await getExpenseCategories());
-    setEditingLimitId(null);
+  function handleCancelExpense() {
+    setEditingExpenseId(null);
+    setEditingExpenseName("");
+    setEditingExpenseLimit("");
+    setExpenseEditError("");
   }
 
-  function handleCancelLimit() {
-    setEditingLimitId(null);
-    setEditingLimitValue("");
+  // Two fields are saved together by an explicit button, not on blur: leaving
+  // the name field to reach the limit field must not save half an edit.
+  async function handleSaveExpense(c: ExpenseCategory) {
+    const name = editingExpenseName.trim();
+    if (!name) {
+      setExpenseEditError("The name cannot be empty.");
+      return;
+    }
+    try {
+      await updateExpenseCategory(String(c.id), {
+        name,
+        monthly_limit: editingExpenseLimit || null,
+      });
+      setExpenseCategories(await getExpenseCategories());
+      handleCancelExpense();
+    } catch (err) {
+      setExpenseEditError(describeError(err, "Could not save this category."));
+    }
   }
 
   function startEditingIncome(c: IncomeCategory) {
@@ -444,41 +464,66 @@ export default function Settings() {
                       className="flex items-center justify-between px-5 py-3.5"
                     >
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-amber-600">
-                          {c.name}
-                        </p>
-                        {editingLimitId === String(c.id) ? (
-                          <div className="flex items-center gap-2 mt-1">
+                        {editingExpenseId === String(c.id) ? (
+                          <div className="space-y-2">
                             <input
-                              type="number"
+                              type="text"
                               autoFocus
-                              value={editingLimitValue}
+                              maxLength={30}
+                              value={editingExpenseName}
                               onChange={(e) =>
-                                setEditingLimitValue(e.target.value)
+                                setEditingExpenseName(e.target.value)
                               }
                               onKeyDown={(e) => {
-                                if (e.key === "Enter")
-                                  handleSaveLimit(String(c.id));
-                                if (e.key === "Escape") handleCancelLimit();
+                                if (e.key === "Enter") handleSaveExpense(c);
+                                if (e.key === "Escape") handleCancelExpense();
                               }}
-                              onBlur={() => handleSaveLimit(String(c.id))}
-                              placeholder="0.00"
-                              className="w-28 border border-amber-300 rounded-xl px-2 py-0.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400"
+                              className="w-full max-w-xs border border-amber-300 rounded-xl px-2 py-0.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
                             />
-                            <button
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={handleCancelLimit}
-                              className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
-                            >
-                              Cancel
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                value={editingExpenseLimit}
+                                onChange={(e) =>
+                                  setEditingExpenseLimit(e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") handleSaveExpense(c);
+                                  if (e.key === "Escape") handleCancelExpense();
+                                }}
+                                placeholder="No limit"
+                                className="w-28 border border-amber-300 rounded-xl px-2 py-0.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400"
+                              />
+                              <button
+                                onClick={() => handleSaveExpense(c)}
+                                className="px-3 py-1 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-colors"
+                              >
+                                Save
+                              </button>
+                              <button
+                                onClick={handleCancelExpense}
+                                className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                            {expenseEditError && (
+                              <p className="text-xs text-rose-500">
+                                {expenseEditError}
+                              </p>
+                            )}
                           </div>
                         ) : (
-                          <p className="text-xs text-stone-400 mt-0.5">
-                            {c.monthly_limit
-                              ? `Limit: ${getCurrencySymbol(activeWalletObj?.currency ?? "")}${c.monthly_limit}`
-                              : "No limit"}
-                          </p>
+                          <>
+                            <p className="text-sm font-medium text-amber-600">
+                              {c.name}
+                            </p>
+                            <p className="text-xs text-stone-400 mt-0.5">
+                              {c.monthly_limit
+                                ? `Limit: ${getCurrencySymbol(activeWalletObj?.currency ?? "")}${c.monthly_limit}`
+                                : "No limit"}
+                            </p>
+                          </>
                         )}
                       </div>
                       <div className="flex items-center gap-1 ml-2">
@@ -495,7 +540,7 @@ export default function Settings() {
                         </button>
                         <button
                           className="p-1.5 text-stone-300 hover:text-amber-500 hover:bg-amber-50 rounded-2xl transition-colors"
-                          onClick={() => startEditingLimit(c)}
+                          onClick={() => startEditingExpense(c)}
                         >
                           <PencilIcon />
                         </button>

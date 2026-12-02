@@ -428,3 +428,44 @@ class IncomeCategoryRenameTests(TestCase):
 
     def test_a_name_that_is_too_long_is_refused(self):
         self.assertEqual(self.patch(self.me, "x" * 31).status_code, 400)
+
+
+class ExpenseCategoryRenameTests(TestCase):
+    def setUp(self):
+        self.me = User.objects.create_user(username="exrenamer", email="exrenamer@example.com", password="x")
+        self.other = User.objects.create_user(username="exintruder", email="exintruder@example.com", password="x")
+        self.category = ExpenseCategory.objects.create(
+            user=self.me, name="Everyday", monthly_limit="730", category_type=ExpenseCategory.FLOATING, position=1
+        )
+
+    def patch(self, user, data):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.patch(f"/api/finance/expense-categories/{self.category.pk}/", data, format="json")
+
+    def test_renaming_with_a_new_limit_changes_both_and_keeps_everything_else(self):
+        wallet = Wallet.objects.create(user=self.me, name="Main")
+        tx = Transaction.objects.create(
+            user=self.me, category=self.category, amount="5", date=date(2026, 12, 1), wallet=wallet
+        )
+        self.assertEqual(self.patch(self.me, {"name": "Household", "monthly_limit": "800"}).status_code, 200)
+        self.category.refresh_from_db()
+        tx.refresh_from_db()
+        self.assertEqual((self.category.name, str(self.category.monthly_limit)), ("Household", "800.00"))
+        self.assertEqual((self.category.category_type, self.category.position), ("floating", 1))
+        self.assertEqual(tx.category_id, self.category.pk, "its spending stays attached")
+
+    def test_the_limit_can_still_be_changed_alone_or_cleared(self):
+        self.assertEqual(self.patch(self.me, {"monthly_limit": "10"}).status_code, 200)
+        self.assertEqual(self.patch(self.me, {"monthly_limit": None}).status_code, 200)
+        self.category.refresh_from_db()
+        self.assertEqual((self.category.name, self.category.monthly_limit), ("Everyday", None))
+
+    def test_someone_else_cannot_rename_it(self):
+        self.assertEqual(self.patch(self.other, {"name": "Hacked"}).status_code, 404)
+        self.category.refresh_from_db()
+        self.assertEqual(self.category.name, "Everyday")
+
+    def test_an_empty_or_too_long_name_is_refused(self):
+        self.assertEqual(self.patch(self.me, {"name": ""}).status_code, 400)
+        self.assertEqual(self.patch(self.me, {"name": "x" * 31}).status_code, 400)

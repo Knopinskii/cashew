@@ -124,7 +124,7 @@ export default function AddTransactionModal({
       // Two different intentions, made explicit rather than guessed: an
       // unusual month leaves the category alone, a permanent change updates it.
       if (unlockedFixed && syncUsualAmount) {
-        await updateExpenseCategory(String(unlockedFixed.id), amount);
+        await updateExpenseCategory(String(unlockedFixed.id), { monthly_limit: amount });
       }
       onSave();
       onClose();
