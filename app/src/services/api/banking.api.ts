@@ -2,7 +2,9 @@ import type {
   BankAccount,
   BankConnection,
   BankTransaction,
+  InboxSummary,
   MerchantRule,
+  ReviewRow,
 } from "../../types";
 import { apiRequest, apiRequestAll } from "./apiClient";
 
@@ -46,7 +48,7 @@ export async function setAccountWallet(id: string, wallet: string | null) {
 }
 
 export async function syncAccount(id: string) {
-  return apiRequest<{ new: number }>({
+  return apiRequest<{ new: number; auto_booked: number }>({
     url: `/api/banking/accounts/${id}/sync/`,
     method: "POST",
   });
@@ -109,5 +111,48 @@ export async function ignoreBankTransaction(id: string) {
   return apiRequest<BankTransaction>({
     url: `/api/banking/inbox/${id}/ignore/`,
     method: "POST",
+  });
+}
+
+export async function getReview() {
+  return apiRequest<ReviewRow[]>({
+    url: "/api/banking/review/",
+    method: "GET",
+  });
+}
+
+export async function confirmReview(id: string) {
+  return apiRequest<void>({
+    url: `/api/banking/review/${id}/confirm/`,
+    method: "POST",
+  });
+}
+
+export async function confirmAllReview() {
+  return apiRequest<{ confirmed: number }>({
+    url: "/api/banking/review/confirm-all/",
+    method: "POST",
+  });
+}
+
+export async function changeReviewCategory(id: string, category: string) {
+  return apiRequest<ReviewRow>({
+    url: `/api/banking/review/${id}/category/`,
+    method: "POST",
+    data: { category },
+  });
+}
+
+export async function undoReview(id: string) {
+  return apiRequest<void>({
+    url: `/api/banking/review/${id}/undo/`,
+    method: "POST",
+  });
+}
+
+export async function getInboxSummary() {
+  return apiRequest<InboxSummary>({
+    url: "/api/banking/summary/",
+    method: "GET",
   });
 }

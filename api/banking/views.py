@@ -10,8 +10,8 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from banking import client, services
-from banking.merchants import MIN_PATTERN, best_rule, normalize
+from banking import booking, client, services
+from banking.merchants import MIN_PATTERN, normalize
 from banking.models import BankAccount, BankConnection, BankTransaction, MerchantRule
 from banking.serializers import (
     AcceptSerializer,
@@ -21,8 +21,9 @@ from banking.serializers import (
     CallbackSerializer,
     ConnectSerializer,
     MerchantRuleSerializer,
+    ReviewRowSerializer,
 )
-from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction
+from finance.models import ExpenseCategory, IncomeCategory
 
 STATE_SALT = "banking.connect"
 STATE_MAX_AGE = 15 * 60  # the user has this long to finish at the bank
@@ -151,11 +152,17 @@ class SyncView(APIView):
                 {"detail": "The bank connection has expired. Connect the bank again."},
                 status=status.HTTP_409_CONFLICT,
             )
+        waiting_before = BankTransaction.objects.filter(
+            account__connection__user=request.user, needs_review=True
+        ).count()
         try:
             new = services.sync_account(account)
         except client.BankingError:
             return bank_unavailable()
-        return Response({"new": new})
+        waiting_after = BankTransaction.objects.filter(
+            account__connection__user=request.user, needs_review=True
+        ).count()
+        return Response({"new": new, "auto_booked": max(waiting_after - waiting_before, 0)})
 
 
 class InboxView(generics.ListAPIView):
@@ -190,39 +197,6 @@ def _pending_row(request, pk):
     )
 
 
-def _book(user, row, category):
-    """Turn a pending bank row into a real Transaction or Income. The caller has
-    already checked the wallet, the currency and the category."""
-    wallet = row.account.wallet
-    fields = {
-        "user": user,
-        "category": category,
-        "amount": row.amount,
-        "note": row.counterparty[:30],
-        "date": row.booked_on,
-        "wallet": wallet,
-    }
-    if row.direction == BankTransaction.OUT:
-        row.transaction = Transaction.objects.create(**fields)
-    else:
-        row.income = Income.objects.create(**fields)
-    row.status = BankTransaction.ACCEPTED
-    row.save()
-
-
-def _wallet_problem(user, row):
-    """Why this row cannot be booked yet, or None."""
-    wallet = row.account.wallet
-    if wallet is None or wallet.user_id != user.id:
-        return "Choose a wallet for this bank account first."
-    if row.currency != wallet.currency:
-        return (
-            f"This transaction is in {row.currency} but the wallet is in "
-            f"{wallet.currency}. Choose a {row.currency} wallet for the account."
-        )
-    return None
-
-
 class AcceptView(APIView):
     """Turn a bank row into a real Transaction (or Income) with the chosen category."""
 
@@ -233,7 +207,7 @@ class AcceptView(APIView):
 
         if row.status != BankTransaction.PENDING:
             return Response({"detail": "Already handled."}, status=status.HTTP_409_CONFLICT)
-        problem = _wallet_problem(request.user, row)
+        problem = booking.wallet_problem(request.user, row)
         if problem:
             return Response({"detail": problem}, status=400)
 
@@ -254,7 +228,7 @@ class AcceptView(APIView):
                 )
 
         with db_transaction.atomic():
-            _book(request.user, row, category)
+            booking.book(request.user, row, category)
             if pattern:
                 # The category goes in the field that matches the direction; the
                 # database refuses a rule that fills the wrong one.
@@ -265,35 +239,19 @@ class AcceptView(APIView):
                     pattern=pattern,
                     defaults={kind: category},
                 )
+                # The name is remembered, so the other waiting rows it covers
+                # are booked now and shown for review, not left to be clicked.
+                booking.auto_book_pending(request.user, needs_review=True)
         return Response(BankTransactionSerializer(row).data)
 
 
 class AcceptSuggestedView(APIView):
-    """Book every pending payment or income that a remembered name already covers."""
+    """Book the waiting rows a remembered name already covers. Normally a sync or
+    a new rule has done this already; rows left over (a wallet was missing at
+    the time) are picked up here, and pressing the button is the confirmation."""
 
     def post(self, request):
-        rules = list(
-            MerchantRule.objects.filter(user=request.user).select_related(
-                "expense_category", "income_category"
-            )
-        )
-        by_direction = {d: [r for r in rules if r.direction == d] for d in (MerchantRule.OUT, MerchantRule.IN)}
-        rows = BankTransaction.objects.filter(
-            account__connection__user=request.user,
-            status=BankTransaction.PENDING,
-        ).select_related("account__wallet")
-
-        accepted = skipped = 0
-        with db_transaction.atomic():
-            for row in rows:
-                rule = best_rule(by_direction[row.direction], row.counterparty)
-                if rule is None:
-                    continue
-                if _wallet_problem(request.user, row):
-                    skipped += 1
-                    continue
-                _book(request.user, row, rule.category)
-                accepted += 1
+        accepted, skipped = booking.auto_book_pending(request.user, needs_review=False, include_manual=True)
         return Response({"accepted": accepted, "skipped": skipped})
 
 
@@ -336,3 +294,96 @@ class IgnoreView(APIView):
         row.status = BankTransaction.IGNORED
         row.save(update_fields=["status", "updated_at"])
         return Response(BankTransactionSerializer(row).data)
+
+
+def _review_rows(user):
+    return BankTransaction.objects.filter(
+        account__connection__user=user,
+        status=BankTransaction.ACCEPTED,
+        needs_review=True,
+    ).select_related("transaction__category", "income__category")
+
+
+def _review_row(request, pk):
+    return get_object_or_404(_review_rows(request.user), pk=pk)
+
+
+class ReviewListView(generics.ListAPIView):
+    """What a remembered name booked by itself and the user has not yet looked at."""
+
+    serializer_class = ReviewRowSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return _review_rows(self.request.user)
+
+
+class ReviewConfirmView(APIView):
+    def post(self, request, pk):
+        row = _review_row(request, pk)
+        row.needs_review = False
+        row.save(update_fields=["needs_review", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ReviewConfirmAllView(APIView):
+    def post(self, request):
+        confirmed = _review_rows(request.user).update(needs_review=False)
+        return Response({"confirmed": confirmed})
+
+
+class ReviewCategoryView(APIView):
+    """Correct the category of one booking. Only this booking changes: a rule
+    covers a whole name, and one odd purchase is no reason to rewrite it (remove
+    a wrong rule from the bank page instead)."""
+
+    def post(self, request, pk):
+        data = AcceptSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        row = _review_row(request, pk)
+
+        outgoing = row.direction == BankTransaction.OUT
+        categories = ExpenseCategory if outgoing else IncomeCategory
+        category = categories.objects.filter(
+            pk=data.validated_data["category"], user=request.user
+        ).first()
+        if category is None:
+            return Response({"category": ["Invalid category."]}, status=400)
+
+        booked = row.transaction if outgoing else row.income
+        with db_transaction.atomic():
+            booked.category = category
+            booked.save(update_fields=["category", "updated_at"])
+            row.needs_review = False
+            row.save(update_fields=["needs_review", "updated_at"])
+        return Response(ReviewRowSerializer(_review_row_or_self(row)).data)
+
+
+def _review_row_or_self(row):
+    # The row has just left the review list, so it is read back directly.
+    return BankTransaction.objects.select_related("transaction__category", "income__category").get(pk=row.pk)
+
+
+class ReviewUndoView(APIView):
+    """Take the booking back. Deleting it sends the bank row to the inbox (see
+    banking.signals), where it waits for a category chosen by hand."""
+
+    def post(self, request, pk):
+        row = _review_row(request, pk)
+        (row.transaction if row.direction == BankTransaction.OUT else row.income).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SummaryView(APIView):
+    """Two numbers for the badge on the Inbox link."""
+
+    def get(self, request):
+        rows = BankTransaction.objects.filter(account__connection__user=request.user)
+        return Response(
+            {
+                "pending": rows.filter(status=BankTransaction.PENDING).count(),
+                "to_check": rows.filter(
+                    status=BankTransaction.ACCEPTED, needs_review=True
+                ).count(),
+            }
+        )
