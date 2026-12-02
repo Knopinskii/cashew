@@ -19,6 +19,7 @@ import {
   createIncomeCategory,
   deleteIncomeCategory,
   getIncomeCategories,
+  renameIncomeCategory,
 } from "../services/api/income.api";
 import type {
   Wallet,
@@ -27,6 +28,7 @@ import type {
   CategoryType,
 } from "../types";
 import { getCurrencySymbol } from "../utils/currency";
+import { describeError } from "../services/api/errors";
 import { ErrorState, SettingsSkeleton } from "../components/StateViews";
 
 const PencilIcon = () => (
@@ -89,6 +91,9 @@ export default function Settings() {
   const [expenseLimit, setExpenseLimit] = useState("");
   const [expenseType, setExpenseType] = useState<CategoryType>("floating");
 
+  const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
+  const [editingIncomeName, setEditingIncomeName] = useState("");
+  const [incomeEditError, setIncomeEditError] = useState("");
   const [editingLimitId, setEditingLimitId] = useState<string | null>(null);
   const [editingLimitValue, setEditingLimitValue] = useState("");
 
@@ -191,6 +196,35 @@ export default function Settings() {
   function handleCancelLimit() {
     setEditingLimitId(null);
     setEditingLimitValue("");
+  }
+
+  function startEditingIncome(c: IncomeCategory) {
+    setEditingIncomeId(String(c.id));
+    setEditingIncomeName(c.name);
+    setIncomeEditError("");
+  }
+
+  function handleCancelIncome() {
+    setEditingIncomeId(null);
+    setEditingIncomeName("");
+    setIncomeEditError("");
+  }
+
+  async function handleSaveIncomeName(c: IncomeCategory) {
+    const name = editingIncomeName.trim();
+    // Nothing to save: an empty name is not a name, and an unchanged one needs
+    // no request.
+    if (!name || name === c.name) {
+      handleCancelIncome();
+      return;
+    }
+    try {
+      await renameIncomeCategory(String(c.id), name);
+      setIncomeCategories(await getIncomeCategories());
+      handleCancelIncome();
+    } catch (err) {
+      setIncomeEditError(describeError(err, "Could not rename this category."));
+    }
   }
 
   async function handleCreateIncomeCategory() {
@@ -534,15 +568,61 @@ export default function Settings() {
                       key={c.id}
                       className="flex items-center justify-between px-5 py-3.5"
                     >
-                      <p className="text-sm font-medium text-amber-600">
-                        {c.name}
-                      </p>
-                      <button
-                        className="p-1.5 text-stone-300 hover:text-amber-500 hover:bg-amber-50 rounded-2xl transition-colors"
-                        onClick={() => handleDeleteIncomeCategory(String(c.id))}
-                      >
-                        <TrashIcon />
-                      </button>
+                      <div className="flex-1 min-w-0">
+                        {editingIncomeId === String(c.id) ? (
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                autoFocus
+                                maxLength={30}
+                                value={editingIncomeName}
+                                onChange={(e) =>
+                                  setEditingIncomeName(e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                  // Enter leaves the field, and leaving saves:
+                                  // one path, so it cannot save twice.
+                                  if (e.key === "Enter") e.currentTarget.blur();
+                                  if (e.key === "Escape") handleCancelIncome();
+                                }}
+                                onBlur={() => handleSaveIncomeName(c)}
+                                className="w-48 border border-amber-300 rounded-xl px-2 py-0.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                              />
+                              <button
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={handleCancelIncome}
+                                className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                            {incomeEditError && (
+                              <p className="text-xs text-rose-500 mt-1">
+                                {incomeEditError}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-sm font-medium text-amber-600">
+                            {c.name}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 ml-2">
+                        <button
+                          className="p-1.5 text-stone-300 hover:text-amber-500 hover:bg-amber-50 rounded-2xl transition-colors"
+                          onClick={() => startEditingIncome(c)}
+                        >
+                          <PencilIcon />
+                        </button>
+                        <button
+                          className="p-1.5 text-stone-300 hover:text-amber-500 hover:bg-amber-50 rounded-2xl transition-colors"
+                          onClick={() => handleDeleteIncomeCategory(String(c.id))}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
