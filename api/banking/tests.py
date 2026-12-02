@@ -540,13 +540,138 @@ class MerchantRuleApiTests(TestCase):
         self.assertEqual(self.client.delete(f"/api/banking/rules/{rule.pk}/").status_code, 204)
         self.assertEqual(MerchantRule.objects.count(), 0)
 
-    def test_money_coming_in_cannot_be_remembered_as_a_shop(self):
-        incoming = BankTransaction.objects.create(
-            account=self.account, external_id="in", booked_on="2026-11-25", amount="2000",
-            currency="EUR", direction="in", counterparty="Employer Oy",
+    # --- rules for money coming in ---------------------------------------------
+
+    def incoming(self, name, external_id, amount="1620.00"):
+        return BankTransaction.objects.create(
+            account=self.account, external_id=external_id, booked_on="2026-12-01",
+            amount=amount, currency="EUR", direction="in", counterparty=name,
         )
+
+    def test_an_income_source_can_be_remembered_and_booked_in_one_click(self):
+        first = self.incoming("IFK Handboll, Helsingfors rf", "i1")
+        second = self.incoming("IFK Handboll Helsingfors", "i2", "1500.00")
         response = self.client.post(
-            f"/api/banking/inbox/{incoming.pk}/accept/",
-            {"category": str(self.salary.pk), "remember_pattern": "employer"},
+            f"/api/banking/inbox/{first.pk}/accept/",
+            {"category": str(self.salary.pk), "remember_pattern": "ifk handboll"},
         )
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 200)
+        rule = MerchantRule.objects.get()
+        self.assertEqual((rule.direction, rule.income_category, rule.expense_category), ("in", self.salary, None))
+
+        row = self.inbox()["IFK Handboll Helsingfors"]
+        self.assertEqual(row["suggested_category"], str(self.salary.pk))
+
+        booked = self.client.post("/api/banking/inbox/accept-suggested/").json()
+        self.assertEqual(booked, {"accepted": 1, "skipped": 0})
+        self.assertEqual(Income.objects.filter(category=self.salary).count(), 2)
+        second.refresh_from_db()
+        self.assertEqual(second.status, "accepted")
+
+    def test_a_rule_for_money_out_never_applies_to_money_in_or_the_other_way_round(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        refund = self.incoming("Lidl refund", "i3", "12.00")
+        self.assertIsNone(self.inbox()["Lidl refund"]["suggested_category"])
+
+        self.client.post(
+            f"/api/banking/inbox/{refund.pk}/accept/",
+            {"category": str(self.salary.pk), "remember_pattern": "lidl"},
+        )
+        self.assertEqual(MerchantRule.objects.count(), 2, "same pattern, one rule per direction")
+        # The outgoing Lidl rows still go to the expense category.
+        self.assertEqual(self.inbox()["LIDLMAVERICK"]["suggested_category"], str(self.food.pk))
+
+    def test_the_database_refuses_a_rule_whose_category_does_not_match_its_direction(self):
+        from django.db import IntegrityError, transaction
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            MerchantRule.objects.create(user=self.me, direction="in", pattern="x", expense_category=self.food)
+
+    def test_the_preview_counts_waiting_rows_of_the_asked_direction(self):
+        self.incoming("Kansaelakelaitos", "i4", "575.38")
+        def preview(**query):
+            return self.client.get("/api/banking/rules/preview/", query).json()["matches"]
+
+        self.assertEqual(preview(pattern="kansael", direction="in"), 1)
+        self.assertEqual(preview(pattern="kansael"), 0, "outgoing by default")
+
+    def test_the_rules_list_shows_both_directions(self):
+        self.accept("LIDLVANTAATAMMISTO", remember_pattern="lidl")
+        income = self.incoming("IFK Handboll", "i5")
+        self.client.post(
+            f"/api/banking/inbox/{income.pk}/accept/",
+            {"category": str(self.salary.pk), "remember_pattern": "ifk"},
+        )
+        listed = {r["pattern"]: r for r in self.client.get("/api/banking/rules/").json()}
+        self.assertEqual((listed["lidl"]["direction"], listed["lidl"]["category_name"]), ("out", "Food"))
+        self.assertEqual((listed["ifk"]["direction"], listed["ifk"]["category_name"]), ("in", "Salary"))
+
+
+class UndoAcceptTests(TestCase):
+    """Deleting what came from the bank puts it back in the inbox. Without that,
+    a wrongly accepted payment that was deleted just vanished as "accepted"."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(username="undo", email="undo@example.com", password="x")
+        self.wallet = Wallet.objects.create(user=self.me, name="Main")
+        self.food = ExpenseCategory.objects.create(user=self.me, name="Food")
+        self.salary = IncomeCategory.objects.create(user=self.me, name="Salary")
+        connection = BankConnection.objects.create(
+            user=self.me, aspsp_name="Aktia", aspsp_country="FI", session_id="s",
+            valid_until="2099-01-01T00:00:00Z",
+        )
+        self.account = BankAccount.objects.create(connection=connection, uid="a", currency="EUR", wallet=self.wallet)
+        self.out = BankTransaction.objects.create(
+            account=self.account, external_id="o", booked_on="2026-12-01", amount="9.00",
+            currency="EUR", direction="out", counterparty="Shop",
+        )
+        self.inc = BankTransaction.objects.create(
+            account=self.account, external_id="i", booked_on="2026-12-01", amount="100.00",
+            currency="EUR", direction="in", counterparty="Employer",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+
+    def accept(self, row, category):
+        return self.client.post(f"/api/banking/inbox/{row.pk}/accept/", {"category": str(category.pk)})
+
+    def pending_ids(self):
+        return {r["id"] for r in self.client.get("/api/banking/inbox/").json()["results"]}
+
+    def test_deleting_an_accepted_payment_returns_it_to_the_inbox_and_it_can_be_booked_again(self):
+        self.accept(self.out, self.food)
+        Transaction.objects.get().delete()
+        self.out.refresh_from_db()
+        self.assertEqual((self.out.status, self.out.transaction_id), ("pending", None))
+        self.assertIn(str(self.out.pk), self.pending_ids())
+
+        self.assertEqual(self.accept(self.out, self.food).status_code, 200)
+        self.assertEqual(Transaction.objects.count(), 1, "booked again once, not twice")
+
+    def test_deleting_an_accepted_income_returns_it_to_the_inbox(self):
+        self.accept(self.inc, self.salary)
+        Income.objects.get().delete()
+        self.inc.refresh_from_db()
+        self.assertEqual((self.inc.status, self.inc.income_id), ("pending", None))
+
+    def test_deleting_a_whole_category_reopens_the_payments_that_were_booked_into_it(self):
+        self.accept(self.out, self.food)
+        self.food.delete()
+        self.out.refresh_from_db()
+        self.assertEqual(self.out.status, "pending")
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_deleting_something_that_never_came_from_the_bank_is_untouched(self):
+        manual = Transaction.objects.create(
+            user=self.me, category=self.food, amount="3", date=date(2026, 12, 1), wallet=self.wallet
+        )
+        manual.delete()
+        self.out.refresh_from_db()
+        self.assertEqual(self.out.status, "pending")
+
+    def test_a_skipped_row_stays_skipped_when_something_else_is_deleted(self):
+        BankTransaction.objects.filter(pk=self.out.pk).update(status="ignored")
+        self.accept(self.inc, self.salary)
+        Income.objects.get().delete()
+        self.out.refresh_from_db()
+        self.assertEqual(self.out.status, "ignored")

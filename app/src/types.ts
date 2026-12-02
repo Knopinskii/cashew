@@ -167,6 +167,9 @@ export interface BankTransaction {
 
 export interface MerchantRule {
   id: string;
+  // A rule for money going out points at an expense category, one for money
+  // coming in at an income category.
+  direction: "out" | "in";
   pattern: string;
   category: string;
   category_name: string;

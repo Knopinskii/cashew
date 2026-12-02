@@ -94,11 +94,14 @@ export async function deleteMerchantRule(id: string) {
   });
 }
 
-export async function previewMerchantRule(pattern: string) {
+export async function previewMerchantRule(
+  pattern: string,
+  direction: "out" | "in",
+) {
   return apiRequest<{ matches: number }>({
     url: "/api/banking/rules/preview/",
     method: "GET",
-    params: { pattern },
+    params: { pattern, direction },
   });
 }
 

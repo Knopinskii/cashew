@@ -171,13 +171,14 @@ class InboxView(generics.ListAPIView):
         context = super().get_serializer_context()
         user = self.request.user
         context["rules"] = list(MerchantRule.objects.filter(user=user))
-        # Every name the user has seen, so a suggested pattern can be one that
-        # other shops of the same chain share.
-        context["names"] = set(
-            BankTransaction.objects.filter(
-                account__connection__user=user, direction=BankTransaction.OUT
-            ).values_list("counterparty", flat=True)
-        )
+        # Every name the user has seen, per direction, so a suggested pattern can
+        # be one that other shops of the same chain share.
+        names = {BankTransaction.OUT: set(), BankTransaction.IN: set()}
+        for direction, counterparty in BankTransaction.objects.filter(
+            account__connection__user=user
+        ).values_list("direction", "counterparty"):
+            names[direction].add(counterparty)
+        context["names"] = names
         return context
 
 
@@ -246,38 +247,46 @@ class AcceptView(APIView):
 
         pattern = normalize(data.validated_data.get("remember_pattern", ""))
         if pattern:
-            if not outgoing:
-                return Response({"remember_pattern": ["Only shops you pay can be remembered."]}, status=400)
             if len(pattern) < MIN_PATTERN or not normalize(row.counterparty).startswith(pattern):
                 return Response(
-                    {"remember_pattern": ["It must be the beginning of this shop's name."]},
+                    {"remember_pattern": ["It must be the beginning of this name."]},
                     status=400,
                 )
 
         with db_transaction.atomic():
             _book(request.user, row, category)
             if pattern:
+                # The category goes in the field that matches the direction; the
+                # database refuses a rule that fills the wrong one.
+                kind = "expense_category" if outgoing else "income_category"
                 MerchantRule.objects.update_or_create(
-                    user=request.user, pattern=pattern, defaults={"category": category}
+                    user=request.user,
+                    direction=row.direction,
+                    pattern=pattern,
+                    defaults={kind: category},
                 )
         return Response(BankTransactionSerializer(row).data)
 
 
 class AcceptSuggestedView(APIView):
-    """Book every pending payment that a remembered shop already covers."""
+    """Book every pending payment or income that a remembered name already covers."""
 
     def post(self, request):
-        rules = list(MerchantRule.objects.filter(user=request.user).select_related("category"))
+        rules = list(
+            MerchantRule.objects.filter(user=request.user).select_related(
+                "expense_category", "income_category"
+            )
+        )
+        by_direction = {d: [r for r in rules if r.direction == d] for d in (MerchantRule.OUT, MerchantRule.IN)}
         rows = BankTransaction.objects.filter(
             account__connection__user=request.user,
             status=BankTransaction.PENDING,
-            direction=BankTransaction.OUT,
         ).select_related("account__wallet")
 
         accepted = skipped = 0
         with db_transaction.atomic():
             for row in rows:
-                rule = best_rule(rules, row.counterparty)
+                rule = best_rule(by_direction[row.direction], row.counterparty)
                 if rule is None:
                     continue
                 if _wallet_problem(request.user, row):
@@ -293,7 +302,9 @@ class RuleListView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return MerchantRule.objects.filter(user=self.request.user).select_related("category")
+        return MerchantRule.objects.filter(user=self.request.user).select_related(
+            "expense_category", "income_category"
+        )
 
 
 class RuleDetailView(generics.DestroyAPIView):
@@ -302,16 +313,17 @@ class RuleDetailView(generics.DestroyAPIView):
 
 
 class RulePreviewView(APIView):
-    """How many pending payments a pattern would catch, shown before saving."""
+    """How many waiting rows a pattern would catch, shown before saving."""
 
     def get(self, request):
         pattern = normalize(request.query_params.get("pattern", ""))
-        if len(pattern) < MIN_PATTERN:
+        direction = request.query_params.get("direction", BankTransaction.OUT)
+        if len(pattern) < MIN_PATTERN or direction not in (BankTransaction.OUT, BankTransaction.IN):
             return Response({"matches": 0})
         names = BankTransaction.objects.filter(
             account__connection__user=request.user,
             status=BankTransaction.PENDING,
-            direction=BankTransaction.OUT,
+            direction=direction,
         ).values_list("counterparty", flat=True)
         return Response({"matches": sum(normalize(n).startswith(pattern) for n in names)})
 
