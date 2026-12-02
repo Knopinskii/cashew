@@ -191,7 +191,7 @@ class InboxView(generics.ListAPIView):
         wanted = self.request.query_params.get("status", BankTransaction.PENDING)
         return BankTransaction.objects.filter(
             account__connection__user=self.request.user, status=wanted
-        )
+        ).select_related("account__connection")
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -330,12 +330,22 @@ class IgnoreView(APIView):
         return Response(BankTransactionSerializer(row).data)
 
 
+class IgnoreAllView(APIView):
+    """Skip everything still waiting for a category."""
+
+    def post(self, request):
+        skipped = BankTransaction.objects.filter(
+            account__connection__user=request.user, status=BankTransaction.PENDING
+        ).update(status=BankTransaction.IGNORED)
+        return Response({"skipped": skipped})
+
+
 def _review_rows(user):
     return BankTransaction.objects.filter(
         account__connection__user=user,
         status=BankTransaction.ACCEPTED,
         needs_review=True,
-    ).select_related("transaction__category", "income__category")
+    ).select_related("transaction__category", "income__category", "account__connection")
 
 
 def _review_row(request, pk):
@@ -364,6 +374,23 @@ class ReviewConfirmAllView(APIView):
     def post(self, request):
         confirmed = _review_rows(request.user).update(needs_review=False)
         return Response({"confirmed": confirmed})
+
+
+class ReviewRemoveAllView(APIView):
+    """Take back every automatic booking still waiting for a look, and skip the
+    bank rows behind them for good. Deleting a booking reopens its bank row (see
+    banking.signals); the rows are then marked skipped, so a later sync does not
+    bring them back."""
+
+    def post(self, request):
+        with db_transaction.atomic():
+            rows = list(_review_rows(request.user))
+            for row in rows:
+                (row.transaction if row.direction == BankTransaction.OUT else row.income).delete()
+            BankTransaction.objects.filter(pk__in=[r.pk for r in rows]).update(
+                status=BankTransaction.IGNORED, needs_review=False
+            )
+        return Response({"removed": len(rows)})
 
 
 class ReviewCategoryView(APIView):
@@ -395,7 +422,9 @@ class ReviewCategoryView(APIView):
 
 def _review_row_or_self(row):
     # The row has just left the review list, so it is read back directly.
-    return BankTransaction.objects.select_related("transaction__category", "income__category").get(pk=row.pk)
+    return BankTransaction.objects.select_related(
+        "transaction__category", "income__category", "account__connection"
+    ).get(pk=row.pk)
 
 
 class ReviewUndoView(APIView):

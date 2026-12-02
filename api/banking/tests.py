@@ -14,7 +14,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from banking import client, services, views
+from banking import booking, client, services, views
 from banking.merchants import best_rule, normalize, suggest_pattern
 from banking.models import BankAccount, BankConnection, BankTransaction, MerchantRule
 from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction, Wallet
@@ -917,3 +917,57 @@ class ManualRuleTests(MerchantRuleApiTests):
         rule = self.make().json()
         other = self.stranger_client.patch(f"/api/banking/rules/{rule['id']}/", {"pattern": "hacked"})
         self.assertEqual(other.status_code, 404)
+
+
+class BulkClearTests(UndoAcceptTests):
+    """Remove all / skip all. Reuses the fixtures of UndoAcceptTests."""
+
+    def book_for_review(self):
+        MerchantRule.objects.create(user=self.me, direction="out", pattern="shop", expense_category=self.food)
+        MerchantRule.objects.create(user=self.me, direction="in", pattern="employer", income_category=self.salary)
+        booking.auto_book_pending(self.me, needs_review=True)
+
+    def test_remove_all_deletes_the_bookings_and_skips_the_rows_for_good(self):
+        self.book_for_review()
+        self.assertEqual((Transaction.objects.count(), Income.objects.count()), (1, 1))
+
+        response = self.client.post("/api/banking/review/remove-all/")
+        self.assertEqual(response.json(), {"removed": 2})
+        self.assertEqual((Transaction.objects.count(), Income.objects.count()), (0, 0))
+        for row in (self.out, self.inc):
+            row.refresh_from_db()
+            self.assertEqual((row.status, row.needs_review), ("ignored", False))
+
+        # A later sync or rule must not book them again.
+        booking.auto_book_pending(self.me, needs_review=True, include_manual=True)
+        self.assertEqual(Transaction.objects.count(), 0)
+
+    def test_remove_all_leaves_confirmed_bookings_alone(self):
+        self.book_for_review()
+        self.client.post("/api/banking/review/confirm-all/")
+        self.assertEqual(self.client.post("/api/banking/review/remove-all/").json(), {"removed": 0})
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_skip_all_ignores_only_what_is_waiting(self):
+        self.accept(self.out, self.food)
+        response = self.client.post("/api/banking/inbox/ignore-all/")
+        self.assertEqual(response.json(), {"skipped": 1})
+        self.out.refresh_from_db()
+        self.inc.refresh_from_db()
+        self.assertEqual((self.out.status, self.inc.status), ("accepted", "ignored"))
+
+    def test_nobody_else_is_affected(self):
+        stranger = User.objects.create_user(username="x", email="x@example.com", password="x")
+        other = APIClient()
+        other.force_authenticate(stranger)
+        self.book_for_review()
+        self.assertEqual(other.post("/api/banking/review/remove-all/").json(), {"removed": 0})
+        self.assertEqual(other.post("/api/banking/inbox/ignore-all/").json(), {"skipped": 0})
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_rows_say_which_bank_they_came_from(self):
+        inbox = self.client.get("/api/banking/inbox/").json()["results"]
+        self.assertEqual({r["bank"] for r in inbox}, {"Aktia"})
+        self.book_for_review()
+        review = self.client.get("/api/banking/review/").json()
+        self.assertEqual({r["bank"] for r in review}, {"Aktia"})

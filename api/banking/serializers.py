@@ -39,12 +39,14 @@ class BankTransactionSerializer(serializers.ModelSerializer):
     # the user's rules and known names through the serializer context.
     suggested_category = serializers.SerializerMethodField()
     suggested_pattern = serializers.SerializerMethodField()
+    # Which bank it came from; matters as soon as there is more than one.
+    bank = serializers.CharField(source="account.connection.aspsp_name", read_only=True)
 
     class Meta:
         model = BankTransaction
         fields = [
             "id", "account", "booked_on", "amount", "currency", "direction",
-            "counterparty", "description", "mcc", "status",
+            "counterparty", "description", "mcc", "status", "bank",
             "suggested_category", "suggested_pattern",
         ]
 
@@ -121,11 +123,12 @@ class ReviewRowSerializer(serializers.ModelSerializer):
     # The booking the row turned into: which category it landed in.
     category = serializers.SerializerMethodField()
     category_name = serializers.SerializerMethodField()
+    bank = serializers.CharField(source="account.connection.aspsp_name", read_only=True)
 
     class Meta:
         model = BankTransaction
         fields = [
-            "id", "booked_on", "amount", "currency", "direction",
+            "id", "booked_on", "amount", "currency", "direction", "bank",
             "counterparty", "description", "category", "category_name",
         ]
 
