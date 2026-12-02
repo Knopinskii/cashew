@@ -122,6 +122,7 @@ class StatsView(APIView):
                 'category_name': category.name,
                 'category_type': category.category_type,
                 'monthly_limit': category.monthly_limit,
+                'position': category.position,
                 'spent': category.spent or 0,
             })
 

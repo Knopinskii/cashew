@@ -29,6 +29,9 @@ class ExpenseCategory(BaseModel):
     category_type = models.CharField(
         max_length=8, choices=CATEGORY_TYPES, default=FLOATING
     )
+    # Where the category sits on the Plan page. Positive numbers come first,
+    # in order; 0 means "no preference" and sorts after them by limit.
+    position = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         verbose_name = "Expense Category"

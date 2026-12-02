@@ -42,9 +42,11 @@ export default function StatsPage() {
 
   // A fixed cost has no meaningful progress bar: it is either paid or it is
   // not, and a bar that jumps from empty to full teaches nothing.
-  // Biggest limit first, so the category that matters most for the month
-  // (Everyday) leads its group instead of following alphabetical luck.
+  // Categories with an explicit position lead, in that order. The rest follow
+  // biggest limit first, so what matters most for the month comes early
+  // instead of following alphabetical luck.
   const byLimit = (a: Stats, b: Stats) =>
+    (a.position || Infinity) - (b.position || Infinity) ||
     (b.monthly_limit ?? 0) - (a.monthly_limit ?? 0) ||
     a.category_name.localeCompare(b.category_name);
   const fixed = stats.filter((s) => s.category_type === "stable").sort(byLimit);
