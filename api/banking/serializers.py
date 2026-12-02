@@ -48,32 +48,35 @@ class BankTransactionSerializer(serializers.ModelSerializer):
         ]
 
     def _applies(self, row):
-        return (
-            row.status == BankTransaction.PENDING
-            and row.direction == BankTransaction.OUT
-            and "rules" in self.context
-        )
+        return row.status == BankTransaction.PENDING and "rules" in self.context
+
+    def _rule(self, row):
+        # A rule for money going out never applies to money coming in.
+        same_direction = [r for r in self.context["rules"] if r.direction == row.direction]
+        return best_rule(same_direction, row.counterparty)
 
     def get_suggested_category(self, row):
         if not self._applies(row):
             return None
-        rule = best_rule(self.context["rules"], row.counterparty)
+        rule = self._rule(row)
         return str(rule.category_id) if rule else None
 
     def get_suggested_pattern(self, row):
         if not self._applies(row) or not row.counterparty:
             return None
-        if best_rule(self.context["rules"], row.counterparty):
+        if self._rule(row):
             return None  # already remembered
-        return suggest_pattern(row.counterparty, self.context["names"])
+        return suggest_pattern(row.counterparty, self.context["names"].get(row.direction, ()))
 
 
 class MerchantRuleSerializer(serializers.ModelSerializer):
+    # One name for the category whichever kind it is; see MerchantRule.category.
+    category = serializers.UUIDField(source="category_id", read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
 
     class Meta:
         model = MerchantRule
-        fields = ["id", "pattern", "category", "category_name"]
+        fields = ["id", "pattern", "direction", "category", "category_name"]
 
 
 class ConnectSerializer(serializers.Serializer):

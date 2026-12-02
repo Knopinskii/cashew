@@ -45,21 +45,57 @@ class BankAccount(BaseModel):
 
 
 class MerchantRule(BaseModel):
-    """'Shops whose name starts with this go in that category.' Created when the
-    user accepts a transaction and chooses to remember the shop."""
+    """'Names that start with this go in that category.' Created when the user
+    accepts a transaction and chooses to remember it. Rules for money going out
+    point at an expense category, rules for money coming in (a salary, a
+    benefit) at an income category; the two never mix."""
+
+    OUT = "out"
+    IN = "in"
+    DIRECTIONS = [(OUT, "Out"), (IN, "In")]
 
     user = models.ForeignKey(
         "users.User", on_delete=models.CASCADE, related_name="merchant_rules"
     )
+    direction = models.CharField(max_length=3, choices=DIRECTIONS, default=OUT)
     # Normalised beginning of a counterparty name; see banking.merchants.
     pattern = models.CharField(max_length=100)
-    category = models.ForeignKey("finance.ExpenseCategory", on_delete=models.CASCADE)
+    expense_category = models.ForeignKey(
+        "finance.ExpenseCategory",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="+",
+    )
+    income_category = models.ForeignKey(
+        "finance.IncomeCategory",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="+",
+    )
+
+    @property
+    def category(self):
+        return self.expense_category if self.direction == self.OUT else self.income_category
+
+    @property
+    def category_id(self):
+        return self.expense_category_id if self.direction == self.OUT else self.income_category_id
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["user", "pattern"], name="unique_pattern_per_user"
-            )
+                fields=["user", "direction", "pattern"],
+                name="unique_pattern_per_user_and_direction",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(direction="out", expense_category__isnull=False, income_category__isnull=True)
+                    | models.Q(direction="in", income_category__isnull=False, expense_category__isnull=True)
+                ),
+                name="rule_category_matches_direction",
+            ),
         ]
 
 

@@ -41,8 +41,7 @@ function InboxRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const canRemember =
-    !incoming && !row.suggested_category && Boolean(row.suggested_pattern);
+  const canRemember = !row.suggested_category && Boolean(row.suggested_pattern);
 
   // How many other waiting payments this pattern would also cover, so a pattern
   // that is too broad (every MobilePay payment, say) is visible before saving.
@@ -50,7 +49,7 @@ function InboxRow({
     if (!canRemember || !remember || pattern.length < 3) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      previewMerchantRule(pattern)
+      previewMerchantRule(pattern, row.direction)
         .then(({ matches }) => {
           if (!cancelled) setOthers(matches);
         })
@@ -62,7 +61,7 @@ function InboxRow({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [canRemember, remember, pattern]);
+  }, [canRemember, remember, pattern, row.direction]);
 
   async function accept() {
     setBusy(true);
@@ -154,7 +153,7 @@ function InboxRow({
                 checked={remember}
                 onChange={(e) => setRemember(e.target.checked)}
               />
-              Remember shops starting with
+              Remember names starting with
             </label>
             {remember && (
               <>
@@ -225,9 +224,7 @@ export default function Inbox() {
     }
   }, []);
 
-  const remembered = rows.filter(
-    (r) => r.direction === "out" && r.suggested_category,
-  ).length;
+  const remembered = rows.filter((r) => r.suggested_category).length;
 
   async function acceptAllRemembered() {
     setBulkBusy(true);
@@ -282,8 +279,9 @@ export default function Inbox() {
               <Card>
                 <div className="px-5 py-4 flex items-center justify-between gap-3">
                   <p className="text-sm text-stone-600">
-                    {remembered} {remembered === 1 ? "payment is" : "payments are"} from
-                    shops you have sorted before.
+                    {remembered}{" "}
+                    {remembered === 1 ? "transaction matches" : "transactions match"}{" "}
+                    shops or sources you have sorted before.
                   </p>
                   <Button disabled={bulkBusy} onClick={acceptAllRemembered}>
                     {bulkBusy ? "Adding…" : `Add ${remembered}`}

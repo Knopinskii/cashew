@@ -242,11 +242,12 @@ export default function Bank() {
               <Card>
                 <div className="px-5 py-4 border-b border-stone-50">
                   <h2 className="text-sm font-semibold text-stone-900">
-                    Remembered shops
+                    Remembered shops and sources
                   </h2>
                   <p className="text-xs text-stone-400 mt-0.5">
-                    Payments from these arrive in the inbox with their category
-                    already chosen, ready to confirm. Remove one if it is wrong.
+                    Transactions from these arrive in the inbox with their
+                    category already chosen, ready to confirm. Remove one if it
+                    is wrong.
                   </p>
                 </div>
                 <div className="divide-y divide-stone-50">
@@ -257,7 +258,11 @@ export default function Bank() {
                     >
                       <p className="text-sm text-stone-700 min-w-0 truncate">
                         <span className="font-medium">{r.pattern}…</span>
-                        <span className="text-stone-400"> → {r.category_name}</span>
+                        <span className="text-stone-400">
+                          {" "}
+                          → {r.category_name}
+                          {r.direction === "in" ? " (income)" : ""}
+                        </span>
                       </p>
                       <Button variant="secondary" onClick={() => removeRule(r.id)}>
                         Remove
