@@ -151,6 +151,8 @@ export interface BankConnection {
 export interface BankTransaction {
   id: string;
   account: string;
+  // Name of the bank it came from.
+  bank: string;
   booked_on: string;
   amount: string;
   currency: string;
@@ -168,6 +170,7 @@ export interface BankTransaction {
 // Something a remembered name booked by itself, shown so the user can check it.
 export interface ReviewRow {
   id: string;
+  bank: string;
   booked_on: string;
   amount: string;
   currency: string;

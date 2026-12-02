@@ -165,6 +165,20 @@ export async function confirmAllReview() {
   });
 }
 
+export async function removeAllReview() {
+  return apiRequest<{ removed: number }>({
+    url: "/api/banking/review/remove-all/",
+    method: "POST",
+  });
+}
+
+export async function ignoreAllBankTransactions() {
+  return apiRequest<{ skipped: number }>({
+    url: "/api/banking/inbox/ignore-all/",
+    method: "POST",
+  });
+}
+
 export async function changeReviewCategory(id: string, category: string) {
   return apiRequest<ReviewRow>({
     url: `/api/banking/review/${id}/category/`,

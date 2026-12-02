@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "../components/ui";
 import Navbar from "../components/Navbar";
 import InboxTabs from "../components/InboxTabs";
+import ConfirmButton from "../components/ConfirmButton";
 import {
   EmptyState,
   ErrorState,
@@ -12,6 +13,8 @@ import {
   acceptSuggested,
   changeReviewCategory,
   confirmAllReview,
+  ignoreAllBankTransactions,
+  removeAllReview,
   confirmReview,
   getInbox,
   getReview,
@@ -116,7 +119,7 @@ function InboxRow({
               {row.counterparty || row.description || "Unknown"}
             </p>
             <p className="text-xs text-stone-400 mt-0.5">
-              {row.booked_on}
+              {row.bank} · {row.booked_on}
               {row.counterparty && row.description
                 ? ` · ${row.description}`
                 : ""}
@@ -232,7 +235,9 @@ function ReviewCard({
             <p className="text-sm font-medium text-stone-800 truncate">
               {row.counterparty || row.description || "Unknown"}
             </p>
-            <p className="text-xs text-stone-400 mt-0.5">{row.booked_on}</p>
+            <p className="text-xs text-stone-400 mt-0.5">
+              {row.bank} · {row.booked_on}
+            </p>
           </div>
           <p
             className={`text-sm font-semibold tabular-nums shrink-0 ${
@@ -334,6 +339,22 @@ export default function Inbox() {
     }
   }
 
+  async function removeAll() {
+    try {
+      await removeAllReview();
+    } finally {
+      await refresh();
+    }
+  }
+
+  async function skipAll() {
+    try {
+      await ignoreAllBankTransactions();
+    } finally {
+      await refresh();
+    }
+  }
+
   async function acceptAllRemembered() {
     setBulkBusy(true);
     setBulkNote("");
@@ -375,18 +396,22 @@ export default function Inbox() {
           <>
             {review.length > 0 && (
               <>
-                <div className="flex items-center justify-between px-1">
+                <div className="flex items-center justify-between gap-3 flex-wrap px-1">
                   <div>
                     <h2 className="text-xs font-medium text-amber-700 uppercase tracking-widest">
                       Added automatically · {review.length} to check
                     </h2>
-                    <p className="text-xs text-stone-400 mt-0.5">
-                      These are already in Transactions. Look them over.
-                    </p>
                   </div>
-                  <Button variant="secondary" onClick={confirmAll}>
-                    OK all
-                  </Button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <ConfirmButton
+                      label="Remove all"
+                      question={`Delete these ${review.length} and skip them?`}
+                      onConfirm={removeAll}
+                    />
+                    <Button variant="secondary" onClick={confirmAll}>
+                      OK all
+                    </Button>
+                  </div>
                 </div>
                 {review.map((row) => (
                   <ReviewCard
@@ -399,12 +424,19 @@ export default function Inbox() {
               </>
             )}
 
-            <div className="flex items-center justify-between px-1">
+            <div className="flex items-center justify-between gap-3 flex-wrap px-1">
               <h1 className="text-xs font-medium text-stone-400 uppercase tracking-widest">
                 {rows.length === 0
                   ? "Nothing waiting for a category"
                   : `${rows.length} waiting for a category`}
               </h1>
+              {rows.length > 0 && (
+                <ConfirmButton
+                  label="Skip all"
+                  question={`Skip all ${rows.length}?`}
+                  onConfirm={skipAll}
+                />
+              )}
             </div>
 
             {remembered > 0 && (
