@@ -51,6 +51,14 @@ export async function createIncomeCategory(name: string) {
   });
 }
 
+export async function renameIncomeCategory(id: string, name: string) {
+  return apiRequest<IncomeCategory>({
+    url: `/api/finance/income-categories/${id}/`,
+    method: "PATCH",
+    data: { name },
+  });
+}
+
 export async function deleteIncomeCategory(id: string) {
   return apiRequest<void>({
     url: `/api/finance/income-categories/${id}/`,

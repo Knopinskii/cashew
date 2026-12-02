@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from finance.models import ExpenseCategory, Transaction, Wallet
+from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction, Wallet
 
 User = get_user_model()
 
@@ -398,3 +398,33 @@ class StatsPositionTests(TestCase):
         payload = {row["category_name"]: row for row in client.get("/api/finance/stats/").json()}
         self.assertEqual(payload["Everyday"]["position"], 1)
         self.assertEqual(payload["Misc"]["position"], 0, "no preference by default")
+
+
+class IncomeCategoryRenameTests(TestCase):
+    def setUp(self):
+        self.me = User.objects.create_user(username="renamer", email="renamer@example.com", password="x")
+        self.other = User.objects.create_user(username="intruder", email="intruder@example.com", password="x")
+        self.category = IncomeCategory.objects.create(user=self.me, name="Salary")
+
+    def patch(self, user, name):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.patch(f"/api/finance/income-categories/{self.category.pk}/", {"name": name}, format="json")
+
+    def test_the_owner_can_rename_a_category_and_it_keeps_its_incomes(self):
+        wallet = Wallet.objects.create(user=self.me, name="Main")
+        income = Income.objects.create(
+            user=self.me, category=self.category, amount="100", date=date(2026, 12, 1), wallet=wallet
+        )
+        self.assertEqual(self.patch(self.me, "Pay").status_code, 200)
+        self.category.refresh_from_db()
+        income.refresh_from_db()
+        self.assertEqual((self.category.name, income.category_id), ("Pay", self.category.pk))
+
+    def test_someone_else_cannot_rename_it(self):
+        self.assertEqual(self.patch(self.other, "Hacked").status_code, 404)
+        self.category.refresh_from_db()
+        self.assertEqual(self.category.name, "Salary")
+
+    def test_a_name_that_is_too_long_is_refused(self):
+        self.assertEqual(self.patch(self.me, "x" * 31).status_code, 400)
