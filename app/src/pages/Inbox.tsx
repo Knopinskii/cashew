@@ -10,15 +10,26 @@ import {
 import {
   acceptBankTransaction,
   acceptSuggested,
+  changeReviewCategory,
+  confirmAllReview,
+  confirmReview,
   getInbox,
+  getReview,
   ignoreBankTransaction,
   previewMerchantRule,
+  undoReview,
 } from "../services/api/banking.api";
+import { useInboxStore } from "../store/useInboxStore";
 import { getExpenseCategories } from "../services/api/expense.api";
 import { getIncomeCategories } from "../services/api/income.api";
 import { describeError } from "../services/api/errors";
 import { formatMoney } from "../utils/currency";
-import type { BankTransaction, ExpenseCategory, IncomeCategory } from "../types";
+import type {
+  BankTransaction,
+  ExpenseCategory,
+  IncomeCategory,
+  ReviewRow,
+} from "../types";
 
 const selectClass =
   "border border-stone-200 rounded-2xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 min-w-0";
@@ -180,9 +191,94 @@ function InboxRow({
   );
 }
 
+/** A booking a remembered name made by itself. It is already in Transactions;
+ *  this is the chance to look at it: confirm, move it to another category, or
+ *  take it back (it returns to the inbox and stays there for a hand-picked
+ *  category). */
+function ReviewCard({
+  row,
+  options,
+  onChanged,
+}: {
+  row: ReviewRow;
+  options: { id: string; name: string }[];
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const incoming = row.direction === "in";
+  const amount = formatMoney(
+    (incoming ? 1 : -1) * Number(row.amount),
+    row.currency,
+  );
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+      onChanged();
+    } catch (err) {
+      setError(describeError(err, "That did not work. Try again."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <div className="px-5 py-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-800 truncate">
+              {row.counterparty || row.description || "Unknown"}
+            </p>
+            <p className="text-xs text-stone-400 mt-0.5">{row.booked_on}</p>
+          </div>
+          <p
+            className={`text-sm font-semibold tabular-nums shrink-0 ${
+              incoming ? "text-emerald-600" : "text-stone-800"
+            }`}
+          >
+            {amount}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select
+            className={`${selectClass} flex-1`}
+            value={row.category ?? ""}
+            disabled={busy}
+            onChange={(e) =>
+              run(() => changeReviewCategory(row.id, e.target.value))
+            }
+          >
+            {options.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <Button disabled={busy} onClick={() => run(() => confirmReview(row.id))}>
+            OK
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => run(() => undoReview(row.id))}
+          >
+            Undo
+          </Button>
+        </div>
+        {error && <p className="text-xs text-rose-500">{error}</p>}
+      </div>
+    </Card>
+  );
+}
+
 export default function Inbox() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<BankTransaction[]>([]);
+  const [review, setReview] = useState<ReviewRow[]>([]);
+  const refreshBadge = useInboxStore((s) => s.refresh);
   const [expenseCategories, setExpenseCategories] = useState<ExpenseCategory[]>([]);
   const [incomeCategories, setIncomeCategories] = useState<IncomeCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -194,12 +290,14 @@ export default function Inbox() {
     setLoading(true);
     setLoadError("");
     try {
-      const [inbox, expense, income] = await Promise.all([
+      const [inbox, expense, income, booked] = await Promise.all([
         getInbox(),
         getExpenseCategories(),
         getIncomeCategories(),
+        getReview(),
       ]);
       setRows(inbox);
+      setReview(booked);
       setExpenseCategories(expense);
       setIncomeCategories(income);
     } catch (err) {
@@ -218,13 +316,24 @@ export default function Inbox() {
   // whose suggestion changed are rebuilt, so what is half typed elsewhere stays.
   const refresh = useCallback(async () => {
     try {
-      setRows(await getInbox());
+      const [inbox, booked] = await Promise.all([getInbox(), getReview()]);
+      setRows(inbox);
+      setReview(booked);
     } catch {
       // The row was saved; a stale list is better than an error over it.
     }
-  }, []);
+    void refreshBadge();
+  }, [refreshBadge]);
 
   const remembered = rows.filter((r) => r.suggested_category).length;
+
+  async function confirmAll() {
+    try {
+      await confirmAllReview();
+    } finally {
+      await refresh();
+    }
+  }
 
   async function acceptAllRemembered() {
     setBulkBusy(true);
@@ -252,7 +361,7 @@ export default function Inbox() {
           <SettingsSkeleton />
         ) : loadError ? (
           <ErrorState message={loadError} onRetry={load} />
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && review.length === 0 ? (
           <Card>
             <EmptyState
               title="Nothing to review"
@@ -266,9 +375,37 @@ export default function Inbox() {
           </Card>
         ) : (
           <>
+            {review.length > 0 && (
+              <>
+                <div className="flex items-center justify-between px-1">
+                  <div>
+                    <h2 className="text-xs font-medium text-amber-700 uppercase tracking-widest">
+                      Added automatically · {review.length} to check
+                    </h2>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      These are already in Transactions. Look them over.
+                    </p>
+                  </div>
+                  <Button variant="secondary" onClick={confirmAll}>
+                    OK all
+                  </Button>
+                </div>
+                {review.map((row) => (
+                  <ReviewCard
+                    key={`${row.id}:${row.category ?? ""}`}
+                    row={row}
+                    options={row.direction === "in" ? incomeCategories : expenseCategories}
+                    onChanged={refresh}
+                  />
+                ))}
+              </>
+            )}
+
             <div className="flex items-center justify-between px-1">
               <h1 className="text-xs font-medium text-stone-400 uppercase tracking-widest">
-                {rows.length} to review
+                {rows.length === 0
+                  ? "Nothing waiting for a category"
+                  : `${rows.length} waiting for a category`}
               </h1>
               <Link to="/bank" className="text-sm font-medium text-amber-700">
                 Bank connection
@@ -281,7 +418,7 @@ export default function Inbox() {
                   <p className="text-sm text-stone-600">
                     {remembered}{" "}
                     {remembered === 1 ? "transaction matches" : "transactions match"}{" "}
-                    shops or sources you have sorted before.
+                    shops or sources you have sorted before (waiting from earlier).
                   </p>
                   <Button disabled={bulkBusy} onClick={acceptAllRemembered}>
                     {bulkBusy ? "Adding…" : `Add ${remembered}`}

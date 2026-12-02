@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "./ui";
 import { getWallets } from "../services/api/wallet.api";
 import { useWalletStore } from "../store/useWalletStore";
+import { useInboxStore } from "../store/useInboxStore";
 import { signOut } from "../services/api/session";
 
 const navItems = [
@@ -21,6 +22,13 @@ export default function Navbar() {
   const setWallets = useWalletStore((s) => s.setWallets);
   const updateActiveWallet = useWalletStore((s) => s.updateActiveWallet);
   const activeWallet = useWalletStore((s) => s.activeWallet);
+
+  const inboxCount = useInboxStore((s) => s.pending + s.toCheck);
+  const refreshInbox = useInboxStore((s) => s.refresh);
+
+  useEffect(() => {
+    void refreshInbox();
+  }, [refreshInbox]);
 
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -121,6 +129,11 @@ export default function Navbar() {
               }`}
             >
               {item.label}
+              {item.path === "/inbox" && inboxCount > 0 && (
+                <span className="ml-1.5 inline-flex items-center justify-center min-w-5 px-1.5 text-[10px] font-semibold text-white bg-amber-600 rounded-full">
+                  {inboxCount}
+                </span>
+              )}
             </Link>
           ))}
         </div>
@@ -154,6 +167,11 @@ export default function Navbar() {
                 }`}
               />
               {item.short}
+              {item.path === "/inbox" && inboxCount > 0 && (
+                <span className="ml-1 inline-flex items-center justify-center min-w-4 px-1 text-[9px] font-semibold text-white bg-amber-600 rounded-full align-middle">
+                  {inboxCount}
+                </span>
+              )}
             </Link>
           );
         })}
