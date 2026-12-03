@@ -6,6 +6,26 @@ import { setMonthIncome } from "../services/api/stats.api";
 import { describeError } from "../services/api/errors";
 import type { IncomeSource } from "../types";
 
+const iconButton =
+  "shrink-0 w-7 h-7 flex items-center justify-center rounded-full text-stone-400 transition-colors";
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className="w-3.5 h-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
 // Each source with what is expected and what has arrived.
 export default function IncomeSources({
   sources,
@@ -83,32 +103,45 @@ export default function IncomeSources({
               </span>
               <div className="flex-1 min-w-0">
                 <p className="text-stone-700 truncate">{s.name}</p>
-                <p className="text-xs text-stone-400">
-                  {done
-                    ? "arrived"
-                    : monthOver
-                      ? "month is over"
-                      : partial
-                        ? "partly arrived"
-                        : "waiting"}
-                  {s.overridden && " · changed for this month"}
-                  <button className={`${link} ml-2`} onClick={() => open(s)}>
-                    change
-                  </button>
-                  {partial && !monthOver && (
-                    <button className={`${link} ml-2`} onClick={() => close(s)}>
-                      that's all
-                    </button>
-                  )}
-                  {(planned ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-x-2">
+                  <p className="text-xs text-stone-400">
+                    {done
+                      ? "arrived"
+                      : monthOver
+                        ? "month is over"
+                        : partial
+                          ? "partly arrived"
+                          : "waiting"}
+                    {s.overridden && " · changed for this month"}
+                    {partial && !monthOver && (
+                      <button className={`${link} ml-2`} onClick={() => close(s)}>
+                        that's all
+                      </button>
+                    )}
+                  </p>
+                  <div className="flex -ml-1.5">
                     <button
-                      className="text-xs font-medium text-rose-500 ml-2"
-                      onClick={() => setRemoving(removing === s.id ? null : s.id)}
+                      type="button"
+                      aria-label={`Change ${s.name}`}
+                      title="Change"
+                      className={`${iconButton} hover:text-amber-700 hover:bg-amber-50`}
+                      onClick={() => open(s)}
                     >
-                      remove
+                      <Icon d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
                     </button>
-                  )}
-                </p>
+                    {(planned ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${s.name}`}
+                        title="Remove"
+                        className={`${iconButton} hover:text-rose-500 hover:bg-rose-50`}
+                        onClick={() => setRemoving(removing === s.id ? null : s.id)}
+                      >
+                        <Icon d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
               <span className="w-24 text-right tabular-nums text-stone-400">
                 {planned === null ? "—" : money(planned)}
@@ -172,16 +205,6 @@ export default function IncomeSources({
           </div>
         );
       })}
-
-      {shown.some((s) => s.actual > 0) && (
-        <p className="text-xs text-stone-400">
-          Received money is edited or deleted in{" "}
-          <Link to="/dashboard" className={link}>
-            Transactions
-          </Link>
-          .
-        </p>
-      )}
 
       <AddPlannedIncome
         key={`${year}-${month}`}

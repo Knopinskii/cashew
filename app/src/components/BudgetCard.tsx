@@ -236,20 +236,23 @@ export default function BudgetCard({
               // A limit below zero allows nothing, so anything spent is over.
               const left = Math.max(limit, 0) - remainder.spent;
               return (
-                <div className={`${line} mt-1`}>
-                  <span className="text-stone-500">
-                    {left < 0 ? "Over the limit by" : "Left to spend"}
-                    <span className="text-xs text-stone-400 ml-2">
-                      spent {money(remainder.spent)}
+                <div className="mt-2 space-y-1">
+                  <div className={line}>
+                    <span className="text-stone-500">Spent</span>
+                    <span className={amount}>{money(remainder.spent)}</span>
+                  </div>
+                  <div className={line}>
+                    <span className="text-stone-500">
+                      {left < 0 ? "Over the limit by" : "Left to spend"}
                     </span>
-                  </span>
-                  <span
-                    className={`tabular-nums font-medium ${
-                      left < 0 ? "text-rose-600" : "text-emerald-600"
-                    }`}
-                  >
-                    {money(Math.abs(left))}
-                  </span>
+                    <span
+                      className={`tabular-nums font-medium ${
+                        left < 0 ? "text-rose-600" : "text-emerald-600"
+                      }`}
+                    >
+                      {money(Math.abs(left))}
+                    </span>
+                  </div>
                 </div>
               );
             })()}
