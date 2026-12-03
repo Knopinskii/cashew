@@ -1,5 +1,6 @@
 import { useState } from "react";
 import MoneyEditor from "./MoneyEditor";
+import AddPlannedIncome from "./AddPlannedIncome";
 import { setMonthIncome } from "../services/api/stats.api";
 import { describeError } from "../services/api/errors";
 import type { IncomeSource } from "../types";
@@ -24,8 +25,7 @@ export default function IncomeSources({
   const [everyMonth, setEveryMonth] = useState(true);
   const [error, setError] = useState("");
 
-  const shown = sources.filter((s) => s.planned !== null || s.actual > 0 || s.id === editing);
-  const hidden = sources.filter((s) => !shown.includes(s));
+  const shown = sources.filter((s) => s.planned !== null || s.actual > 0);
   const link = "text-xs font-medium text-amber-700";
 
   function open(source: IncomeSource) {
@@ -116,29 +116,14 @@ export default function IncomeSources({
         );
       })}
 
-      {hidden.length > 0 && (
-        <select
-          aria-label="Plan another income source"
-          className="text-xs text-stone-500 bg-transparent border border-stone-200 rounded-xl px-2 py-1"
-          value=""
-          onChange={(e) => {
-            const source = sources.find((s) => s.id === e.target.value);
-            if (source) open(source);
-          }}
-        >
-          <option value="">+ Plan a source</option>
-          {hidden.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      )}
-      {sources.length === 0 && (
-        <p className="text-xs text-stone-400">
-          Add income categories in Settings to plan what you expect.
-        </p>
-      )}
+      <AddPlannedIncome
+        key={`${year}-${month}`}
+        sources={sources}
+        month={month}
+        year={year}
+        money={money}
+        onChanged={onChanged}
+      />
       {error && <p className="text-xs text-rose-500">{error}</p>}
     </div>
   );
