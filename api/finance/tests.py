@@ -501,6 +501,15 @@ class IncomePlanTests(TestCase):
         s = self.summary(last)
         self.assertEqual((s["month_over"], s["income"]), (True, 100))
 
+    def test_removing_for_one_month_or_every_month(self):
+        self.expect(self.salary, 0)
+        self.assertEqual(self.summary()["income"], 0)
+        self.salary.refresh_from_db()
+        self.assertEqual(self.salary.monthly_amount, 1600)
+        self.expect(self.salary, None, every_month=True)
+        salary = next(r for r in self.summary()["sources"] if r["name"] == "Salary")
+        self.assertEqual((salary["planned"], salary["usual"]), (None, None))
+
     def test_one_month_or_every_month(self):
         self.expect(self.kela, 300)
         self.salary.refresh_from_db()
