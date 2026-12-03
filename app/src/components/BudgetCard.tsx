@@ -148,9 +148,15 @@ export default function BudgetCard({
       <div className="border-t border-stone-100 pt-3 mt-3 space-y-2">
         {editing === "savings" ? (
           <MoneyEditor
-            label="Save this month"
+            label={
+              manual === null
+                ? "Save this month"
+                : "Save this month (the limit set by hand will be recalculated)"
+            }
             initial={summary.savings}
-            onSave={(value) => save({ savings: value })}
+            // A new goal means a new limit: a number typed against the old
+            // goal would silently stay and the change would look ignored.
+            onSave={(value) => save({ savings: value, unexpected: null })}
             onCancel={() => setEditing(null)}
           />
         ) : (
