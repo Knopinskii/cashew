@@ -439,3 +439,111 @@ class MonthPlanTests(TestCase):
         self.assertEqual(self.set_plan(savings=-5).status_code, 400)
         self.assertEqual(self.set_plan(month=13).status_code, 400)
         self.assertEqual(self.client.get("/api/finance/stats/", {"month": "abc"}).status_code, 400)
+
+
+class IncomePlanTests(TestCase):
+    """Expected income per source. Dates are relative to today because a running
+    month and a finished one are counted differently."""
+
+    def setUp(self):
+        self.today = date.today().replace(day=1)
+        self.me = User.objects.create_user(username="inc", email="inc@example.com", password="x")
+        self.wallet = Wallet.objects.create(user=self.me, name="Main")
+        self.salary = IncomeCategory.objects.create(user=self.me, name="Salary", monthly_amount=1600)
+        self.kela = IncomeCategory.objects.create(user=self.me, name="Kela")
+        ExpenseCategory.objects.create(user=self.me, name="Rent", monthly_limit=900, category_type="stable")
+        ExpenseCategory.objects.create(user=self.me, name="Unexpected", is_remainder=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+
+    def summary(self, day=None):
+        day = day or self.today
+        return self.client.get(
+            "/api/finance/stats/",
+            {"wallet_id": str(self.wallet.pk), "month": day.month, "year": day.year},
+        ).json()["summary"]
+
+    def receive(self, category, amount, day=None):
+        Income.objects.create(
+            user=self.me, wallet=self.wallet, category=category, amount=amount, date=day or self.today
+        )
+
+    def expect(self, category, amount, **extra):
+        return self.client.put(
+            "/api/finance/plan/income/",
+            {"category": str(category.pk), "amount": amount, "year": self.today.year,
+             "month": self.today.month, **extra},
+            format="json",
+        )
+
+    def test_expected_money_counts_before_it_arrives(self):
+        s = self.summary()
+        self.assertEqual((s["income"], s["income_received"], s["auto_unexpected"]), (1600, 0, 700))
+
+    def test_arrived_money_is_not_added_on_top_of_the_plan(self):
+        self.receive(self.salary, 1620)
+        self.assertEqual(self.summary()["income"], 1620)
+
+    def test_a_part_payment_keeps_the_expected_amount_until_closed(self):
+        self.receive(self.salary, 500)
+        self.assertEqual(self.summary()["income"], 1600)
+        self.expect(self.salary, 500)
+        self.assertEqual(self.summary()["income"], 500)
+
+    def test_a_source_without_a_plan_counts_what_arrived(self):
+        self.receive(self.kela, 300)
+        s = self.summary()
+        self.assertEqual((s["income"], s["income_planned"]), (1900, 1900))
+
+    def test_a_finished_month_counts_only_what_arrived(self):
+        last = date(self.today.year - 1, 1, 1)
+        self.receive(self.salary, 100, day=last)
+        s = self.summary(last)
+        self.assertEqual((s["month_over"], s["income"]), (True, 100))
+
+    def test_one_month_or_every_month(self):
+        self.expect(self.kela, 300)
+        self.salary.refresh_from_db()
+        next_year = self.today.replace(year=self.today.year + 1)
+        self.assertEqual((self.summary()["income"], self.summary(next_year)["income"]), (1900, 1600))
+        self.expect(self.kela, 300, every_month=True)
+        self.assertEqual(self.summary(next_year)["income"], 1900)
+
+    def test_forecast_meets_the_goal_until_something_goes_wrong(self):
+        self.client.put(
+            "/api/finance/plan/",
+            {"wallet": str(self.wallet.pk), "savings": 200, "year": self.today.year, "month": self.today.month},
+            format="json",
+        )
+        self.assertEqual(self.summary()["forecast"], 200)
+        Transaction.objects.create(
+            user=self.me, wallet=self.wallet, amount=600, date=self.today,
+            category=ExpenseCategory.objects.get(name="Unexpected"),
+        )
+        self.assertEqual(self.summary()["forecast"], 100)
+
+    def test_a_stranger_cannot_plan_my_source(self):
+        self.client.force_authenticate(
+            User.objects.create_user(username="s2", email="s2@example.com", password="x")
+        )
+        self.assertEqual(self.expect(self.salary, 1).status_code, 404)
+
+    def test_a_one_off_fixed_cost_shows_only_in_its_month(self):
+        one_off = ExpenseCategory.objects.create(user=self.me, name="Insurance", category_type="stable")
+        self.client.put(
+            "/api/finance/plan/limit/",
+            {"category": str(one_off.pk), "amount": 120, "year": self.today.year + 1, "month": 1},
+            format="json",
+        )
+
+        def names(day):
+            body = self.client.get(
+                "/api/finance/stats/",
+                {"wallet_id": str(self.wallet.pk), "month": day.month, "year": day.year},
+            ).json()
+            return {row["category_name"] for row in body["categories"]}
+
+        self.assertIn("Insurance", names(date(self.today.year + 1, 1, 1)))
+        self.assertNotIn("Insurance", names(self.today))
+        january = self.summary(date(self.today.year + 1, 1, 1))
+        self.assertEqual(january["fixed"], 1020)

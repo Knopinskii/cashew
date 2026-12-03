@@ -13,6 +13,7 @@ from finance.models import (
     ExpenseCategory,
     Income,
     IncomeCategory,
+    MonthIncome,
     MonthLimit,
     MonthPlan,
     Transaction,
@@ -22,6 +23,7 @@ from finance.serializers import (
     ExpenseCategorySerializer,
     IncomeCategorySerializer,
     IncomeSerializer,
+    MonthIncomeSerializer,
     MonthLimitSerializer,
     MonthPlanSerializer,
     PeriodSerializer,
@@ -184,4 +186,27 @@ class MonthLimitView(APIView):
             MonthLimit.objects.update_or_create(
                 **key, defaults={"amount": values["amount"], "note": values.get("note", "")}
             )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MonthIncomeView(APIView):
+    """What a source is expected to bring. amount null drops this month's own
+    figure (and, with every_month, the usual one)."""
+
+    def put(self, request):
+        year, month = _period(request.data)
+        data = MonthIncomeSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        category = get_object_or_404(IncomeCategory, pk=values["category"], user=request.user)
+        key = {"category": category, "year": year, "month": month}
+        with db_transaction.atomic():
+            if values["every_month"]:
+                category.monthly_amount = values["amount"]
+                category.save(update_fields=["monthly_amount", "updated_at"])
+                MonthIncome.objects.filter(**key).delete()
+            elif values["amount"] is None:
+                MonthIncome.objects.filter(**key).delete()
+            else:
+                MonthIncome.objects.update_or_create(**key, defaults={"amount": values["amount"]})
         return Response(status=status.HTTP_204_NO_CONTENT)

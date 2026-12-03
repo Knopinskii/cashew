@@ -5,7 +5,7 @@ from finance.models import IncomeCategory, ExpenseCategory, Income, Transaction,
 class IncomeCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = IncomeCategory
-        fields = ['id','name']
+        fields = ['id','name','monthly_amount']
 
    
 
@@ -81,3 +81,12 @@ class MonthLimitSerializer(serializers.Serializer):
         max_digits=10, decimal_places=2, min_value=0, allow_null=True
     )
     note = serializers.CharField(max_length=60, required=False, allow_blank=True)
+
+
+class MonthIncomeSerializer(serializers.Serializer):
+    category = serializers.UUIDField()
+    amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, allow_null=True
+    )
+    # Also make it the usual amount for every month without its own.
+    every_month = serializers.BooleanField(required=False, default=False)

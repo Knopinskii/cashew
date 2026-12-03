@@ -91,7 +91,22 @@ export interface Wallet {
   id: string;
 }
 
+export interface IncomeSource {
+  id: string;
+  name: string;
+  planned: number | null;
+  usual: number | null;
+  overridden: boolean;
+  actual: number;
+  counted: number;
+}
+
 export interface PlanSummary {
+  month_over: boolean;
+  sources: IncomeSource[];
+  income_planned: number;
+  income_received: number;
+  forecast: number;
   income: number;
   savings: number;
   fixed: number;
