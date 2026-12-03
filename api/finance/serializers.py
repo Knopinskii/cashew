@@ -12,7 +12,7 @@ class IncomeCategorySerializer(serializers.ModelSerializer):
 class ExpenseCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = ExpenseCategory
-        fields = ['id','name','monthly_limit','category_type']
+        fields = ['id','name','monthly_limit','category_type','is_remainder']
 
    
 
@@ -59,3 +59,25 @@ class WalletSerializer(serializers.ModelSerializer):
     class Meta:
         model = Wallet
         fields = ['user', 'name', 'currency', 'id']
+
+class PeriodSerializer(serializers.Serializer):
+    year = serializers.IntegerField(min_value=2000, max_value=2100)
+    month = serializers.IntegerField(min_value=1, max_value=12)
+
+
+class MonthPlanSerializer(serializers.Serializer):
+    wallet = serializers.UUIDField()
+    savings = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, allow_null=True, required=False
+    )
+    unexpected = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, allow_null=True, required=False
+    )
+
+
+class MonthLimitSerializer(serializers.Serializer):
+    category = serializers.UUIDField()
+    amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=0, allow_null=True
+    )
+    note = serializers.CharField(max_length=60, required=False, allow_blank=True)

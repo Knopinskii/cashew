@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
-import { getStats } from "../services/api/stats.api";
+import { getStats, setMonthLimit } from "../services/api/stats.api";
+import BudgetCard from "../components/BudgetCard";
+import MoneyEditor from "../components/MoneyEditor";
 import { formatMoney } from "../utils/currency";
 import { useWalletStore } from "../store/useWalletStore";
 import PeriodSwitcher from "../components/PeriodSwitcher";
 import { ErrorState, EmptyState, PlanSkeleton } from "../components/StateViews";
-import type { Stats } from "../types";
+import type { PlanSummary, Stats } from "../types";
 
 export default function StatsPage() {
   const navigate = useNavigate();
   const [stats, setStats] = useState<Stats[]>([]);
+  const [summary, setSummary] = useState<PlanSummary | null>(null);
+  // Which category's limit for this month is being edited.
+  const [editing, setEditing] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [error, setError] = useState<string | null>(null);
@@ -21,24 +26,56 @@ export default function StatsPage() {
   const year = useWalletStore((s) => s.year);
   const activeWalletObj = wallets.find((w) => w.id === activeWallet);
 
-  // useCallback so the retry button and the effect share one loader.
-  const load = useCallback(async () => {
+  // Only the answer to the latest request counts. Switching month or wallet
+  // starts a new one, and a late reply to the old one (a 404 for a wallet that
+  // no longer exists, say) must not overwrite it.
+  const latest = useRef(0);
+
+  const fetchPlan = useCallback(async () => {
     if (!activeWallet) return;
-    setLoading(true);
-    setError(null);
+    const request = ++latest.current;
     try {
       const data = await getStats(activeWallet, month, year);
-      setStats(data);
+      if (request !== latest.current) return;
+      setStats(data.categories);
+      setSummary(data.summary);
+      setError(null);
     } catch {
-      setError("Failed to load plan");
+      if (request === latest.current) setError("Failed to load plan");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   }, [activeWallet, month, year]);
 
+  // The retry button and the effect show the skeleton; edits refresh in place.
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    await fetchPlan();
+  }, [fetchPlan]);
+
   useEffect(() => {
+    setEditing(null);
     void load();
   }, [load]);
+
+  function limitEditor(item: Stats) {
+    const save = async (amount: number | null, note = "") => {
+      await setMonthLimit({ category: item.id, month, year, amount, note });
+      await fetchPlan();
+      setEditing(null);
+    };
+    return (
+      <MoneyEditor
+        label={`${item.category_name}: limit for this month only`}
+        initial={item.monthly_limit}
+        initialNote={item.note}
+        onSave={save}
+        onCancel={() => setEditing(null)}
+        onReset={item.overridden ? () => save(null) : undefined}
+      />
+    );
+  }
 
   // A fixed cost has no meaningful progress bar: it is either paid or it is
   // not, and a bar that jumps from empty to full teaches nothing.
@@ -67,10 +104,13 @@ export default function StatsPage() {
   ).length;
 
   // Only categories with a limit can be measured against one.
-  const varyingWithLimit = varying.filter((i) => (i.monthly_limit ?? 0) > 0);
+  // The remainder category counts even when nothing is left for it.
+  const varyingWithLimit = varying.filter(
+    (i) => (i.monthly_limit ?? 0) > 0 || (i.is_remainder && (i.spent ?? 0) > 0),
+  );
   const varyingSpent = varyingWithLimit.reduce((sum, i) => sum + (i.spent ?? 0), 0);
   const varyingLimit = varyingWithLimit.reduce(
-    (sum, i) => sum + (i.monthly_limit ?? 0),
+    (sum, i) => sum + Math.max(i.monthly_limit ?? 0, 0),
     0,
   );
   const varyingPercent =
@@ -108,6 +148,19 @@ export default function StatsPage() {
           />
         ) : (
           <>
+            {summary && activeWallet && (
+              <BudgetCard
+                key={`${activeWallet}-${year}-${month}`}
+                summary={summary}
+                categories={stats}
+                wallet={activeWallet}
+                month={month}
+                year={year}
+                money={money}
+                onChanged={fetchPlan}
+              />
+            )}
+
             {hasSummary && (
               /* One numeric scale for the whole card: values at 14px semibold in
                  stone-900, the "of what" half at 14px normal in stone-400,
@@ -220,14 +273,16 @@ export default function StatsPage() {
                     const spent = item.spent ?? 0;
                     const limit = item.monthly_limit ?? 0;
                     // At the limit is not "within" it: the budget is gone.
-                    const isOver = limit > 0 && spent >= limit;
+                    const isOver = item.is_remainder
+                      ? spent > limit && spent > 0
+                      : limit > 0 && spent >= limit;
                     const percent =
                       limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
                     const left = limit - spent;
 
                     return (
                       <div
-                        key={item.category_name}
+                        key={item.id}
                         className={`rounded-2xl p-4 shadow-sm ${
                           isOver ? "bg-rose-50" : "bg-white"
                         }`}
@@ -276,14 +331,33 @@ export default function StatsPage() {
                             isOver ? "text-rose-500" : "text-stone-400"
                           }`}
                         >
-                          {limit === 0
+                          {item.is_remainder && limit < 0 && spent === 0
+                            ? "Nothing left for it this month"
+                            : item.is_remainder
+                            ? spent > Math.max(limit, 0)
+                              ? `${money(spent - Math.max(limit, 0))} comes out of savings`
+                              : `${money(limit - spent)} left · what remains of this month's income`
+                            : limit === 0
                             ? "No limit set"
                             : left > 0
                               ? `${money(left)} left`
                               : left === 0
                                 ? "Limit reached"
                                 : `${money(-left)} over the limit`}
+                          {item.note && ` · ${item.note}`}
+                          {item.overridden && " · changed for this month"}
+                          {!item.is_remainder && editing !== item.id && (
+                            <button
+                              className="ml-2 font-medium text-amber-700"
+                              onClick={() => setEditing(item.id)}
+                            >
+                              change
+                            </button>
+                          )}
                         </p>
+                        {editing === item.id && (
+                          <div className="mt-3">{limitEditor(item)}</div>
+                        )}
                       </div>
                     );
                   })}
@@ -304,8 +378,8 @@ export default function StatsPage() {
                     const partial = spent > 0 && !settled;
                     return (
                       <div
-                        key={item.category_name}
-                        className={`px-4 py-3.5 flex items-center gap-3 ${
+                        key={item.id}
+                        className={`px-4 py-3.5 flex flex-wrap items-center gap-3 ${
                           settled ? "bg-emerald-50/60" : ""
                         }`}
                       >
@@ -344,6 +418,16 @@ export default function StatsPage() {
                                 : expected > 0
                                   ? `not paid yet · usually ${money(expected)}`
                                   : "not paid yet"}
+                            {item.note && ` · ${item.note}`}
+                            {item.overridden && " · changed for this month"}
+                            {editing !== item.id && (
+                              <button
+                                className="ml-2 font-medium text-amber-700"
+                                onClick={() => setEditing(item.id)}
+                              >
+                                change
+                              </button>
+                            )}
                           </p>
                         </div>
                         <span
@@ -357,6 +441,7 @@ export default function StatsPage() {
                         >
                           {spent > 0 ? money(spent) : "—"}
                         </span>
+                        {editing === item.id && limitEditor(item)}
                       </div>
                     );
                   })}

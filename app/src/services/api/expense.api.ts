@@ -88,3 +88,11 @@ export async function updateExpenseCategoryType(
     data: { category_type },
   });
 }
+
+export async function updateExpenseCategoryRemainder(id: string) {
+  return apiRequest<void>({
+    url: `/api/finance/expense-categories/${id}/`,
+    method: "PATCH",
+    data: { is_remainder: true },
+  });
+}

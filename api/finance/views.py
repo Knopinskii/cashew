@@ -1,15 +1,30 @@
 
-from django.db.models import Sum, Q
+from decimal import Decimal
+
+from django.db import transaction as db_transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from finance.models import ExpenseCategory, Income, IncomeCategory, Transaction, Wallet
+from finance import plan
+from finance.models import (
+    ExpenseCategory,
+    Income,
+    IncomeCategory,
+    MonthLimit,
+    MonthPlan,
+    Transaction,
+    Wallet,
+)
 from finance.serializers import (
     ExpenseCategorySerializer,
     IncomeCategorySerializer,
     IncomeSerializer,
+    MonthLimitSerializer,
+    MonthPlanSerializer,
+    PeriodSerializer,
     TransactionSerializer,
     WalletSerializer,
 )
@@ -44,6 +59,24 @@ class IncomeCategoryViewSet(SmallSetViewSet):
 class ExpenseCategoryViewSet(SmallSetViewSet):
     serializer_class = ExpenseCategorySerializer
     queryset = ExpenseCategory.objects.none()
+
+    # Only one category can take the remainder: choosing a new one lets go of
+    # the old one in the same transaction.
+    def perform_create(self, serializer):
+        with db_transaction.atomic():
+            self._release_remainder(serializer)
+            serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        with db_transaction.atomic():
+            self._release_remainder(serializer)
+            serializer.save()
+
+    def _release_remainder(self, serializer):
+        if serializer.validated_data.get("is_remainder"):
+            ExpenseCategory.objects.filter(user=self.request.user, is_remainder=True).update(
+                is_remainder=False
+            )
 
 
 class IncomeViewSet(BaseViewSet):
@@ -88,32 +121,67 @@ class WalletViewSet(SmallSetViewSet):
     queryset = Wallet.objects.none()
 
 
+def _period(source):
+    """(year, month) from request data, defaulting to today."""
+    today = timezone.localdate()
+    data = PeriodSerializer(data={
+        "year": source.get("year") or today.year,
+        "month": source.get("month") or today.month,
+    })
+    data.is_valid(raise_exception=True)
+    return data.validated_data["year"], data.validated_data["month"]
+
+
+def _plain(value):
+    """Decimals as numbers, which is what the Plan page does arithmetic on."""
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
+
+
 class StatsView(APIView):
     def get(self, request):
-        now = timezone.now()
-        month = request.query_params.get('month') or now.month
-        year = request.query_params.get('year') or now.year
+        year, month = _period(request.query_params)
+        wallet = None
         wallet_id = request.query_params.get('wallet_id')
-
-        spent_filter = Q(
-            transaction__date__month=month,
-            transaction__date__year=year,
-        )
         if wallet_id:
-            spent_filter &= Q(transaction__wallet_id=wallet_id)
+            wallet = get_object_or_404(Wallet, pk=wallet_id, user=request.user)
+        return Response(_plain(plan.build(request.user, wallet, year, month)))
 
-        categories = ExpenseCategory.objects.filter(user=request.user).annotate(
-            spent=Sum('transaction__amount', filter=spent_filter)
+
+class MonthPlanView(APIView):
+    """Set the savings goal and/or a hand-typed unexpected limit for a month.
+    A field left out is not touched; null clears it."""
+
+    def put(self, request):
+        year, month = _period(request.data)
+        data = MonthPlanSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        wallet = get_object_or_404(Wallet, pk=data.validated_data.pop("wallet"), user=request.user)
+        MonthPlan.objects.update_or_create(
+            wallet=wallet, year=year, month=month, defaults=data.validated_data
         )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
-        data = []
-        for category in categories:
-            data.append({
-                'category_name': category.name,
-                'category_type': category.category_type,
-                'monthly_limit': category.monthly_limit,
-                'position': category.position,
-                'spent': category.spent or 0,
-            })
 
-        return Response(data)
+class MonthLimitView(APIView):
+    """Change one category's limit for one month; amount null goes back to the usual."""
+
+    def put(self, request):
+        year, month = _period(request.data)
+        data = MonthLimitSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        category = get_object_or_404(ExpenseCategory, pk=values["category"], user=request.user)
+        key = {"category": category, "year": year, "month": month}
+        if values["amount"] is None:
+            MonthLimit.objects.filter(**key).delete()
+        else:
+            MonthLimit.objects.update_or_create(
+                **key, defaults={"amount": values["amount"], "note": values.get("note", "")}
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)

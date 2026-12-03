@@ -32,10 +32,20 @@ class ExpenseCategory(BaseModel):
     # Where the category sits on the Plan page. Positive numbers come first,
     # in order; 0 means "no preference" and sorts after them by limit.
     position = models.PositiveSmallIntegerField(default=0)
+    # "Gets what is left": this category's limit is computed from the month's
+    # income instead of being typed in (see finance.plan). At most one per user.
+    is_remainder = models.BooleanField(default=False)
 
     class Meta:
         verbose_name = "Expense Category"
         verbose_name_plural = "Expense Categories"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(is_remainder=True),
+                name="one_remainder_category_per_user",
+            )
+        ]
 
 
     def __str__(self):
@@ -93,3 +103,43 @@ class Wallet(BaseModel):
         return self.name
     
 
+
+
+class MonthLimit(BaseModel):
+    """A category's limit for one month only, overriding its usual one. This is
+    also how a one-off bill is planned ahead: January's limit for "Bills" is
+    120, noted "insurance", and no transaction exists until the bank reports it."""
+
+    category = models.ForeignKey(
+        ExpenseCategory, on_delete=models.CASCADE, related_name="month_limits"
+    )
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    note = models.CharField(max_length=60, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["category", "year", "month"], name="one_limit_per_category_and_month"
+            )
+        ]
+
+
+class MonthPlan(BaseModel):
+    """What the user decided for one wallet in one month."""
+
+    wallet = models.ForeignKey("finance.Wallet", on_delete=models.CASCADE, related_name="month_plans")
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    # Null: carry the latest earlier month's goal.
+    savings = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Null: compute the remainder category's limit; otherwise the typed value.
+    unexpected = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["wallet", "year", "month"], name="one_plan_per_wallet_and_month"
+            )
+        ]
