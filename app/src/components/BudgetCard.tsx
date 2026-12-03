@@ -61,7 +61,7 @@ export default function BudgetCard({
 
       {editing === "savings" ? (
         <MoneyEditor
-          label="Put aside this month"
+          label="Save this month"
           initial={summary.savings}
           onSave={(value) => save({ savings: value })}
           onCancel={() => setEditing(null)}
@@ -69,12 +69,12 @@ export default function BudgetCard({
       ) : (
         <div className={line}>
           <span className="text-stone-500">
-            Put aside
+            Save this month
             <button className={link} onClick={() => setEditing("savings")}>
               change
             </button>
           </span>
-          <span className={amount}>−{money(summary.savings)}</span>
+          <span className={amount}>{money(summary.savings)}</span>
         </div>
       )}
 
@@ -166,8 +166,8 @@ export default function BudgetCard({
       </div>
       {summary.savings > 0 && fromSavings > 0 && (
         <p className="text-xs text-rose-500">
-          {money(fromSavings)} of the {money(summary.savings)} you meant to put
-          aside is already used.
+          {money(fromSavings)} of the {money(summary.savings)} you meant to save
+          is already used.
         </p>
       )}
       {error && <p className="text-xs text-rose-500">{error}</p>}
