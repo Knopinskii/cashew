@@ -24,11 +24,10 @@ export default function PeriodSwitcher() {
 
   // The strip scrolls, but nothing dragged the selected month into view: on a
   // phone you would open the app in September and see January.
-  // Nothing has happened in the future, so there is nothing to look at there.
-  // The control stops rather than letting you wander into empty years and
-  // wonder whether the data failed to load.
+  // Next year is reachable because a month can be planned ahead; further than
+  // that there is nothing to plan or look at yet.
   const currentYear = new Date().getFullYear();
-  const canGoForward = year < currentYear;
+  const canGoForward = year < currentYear + 1;
 
   const activeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -60,7 +59,7 @@ export default function PeriodSwitcher() {
           onClick={() => setYear(year + 1)}
           disabled={!canGoForward}
           aria-label="Next year"
-          title={canGoForward ? undefined : "Nothing recorded past this year"}
+          title={canGoForward ? undefined : "Plans go one year ahead"}
           className={`w-6 h-6 flex items-center justify-center rounded-lg transition-colors ${
             canGoForward
               ? "text-stone-400 hover:text-stone-700 hover:bg-stone-100"

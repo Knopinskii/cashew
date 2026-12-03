@@ -15,4 +15,6 @@ router.register('wallets', views.WalletViewSet)
 urlpatterns = [
     path('', include(router.urls)),
     path('stats/', views.StatsView.as_view()),
+    path('plan/', views.MonthPlanView.as_view()),
+    path('plan/limit/', views.MonthLimitView.as_view()),
 ]

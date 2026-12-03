@@ -248,7 +248,7 @@ class StatsPositionTests(TestCase):
         ExpenseCategory.objects.create(user=user, name="Misc")
         client = APIClient()
         client.force_authenticate(user)
-        payload = {row["category_name"]: row for row in client.get("/api/finance/stats/").json()}
+        payload = {row["category_name"]: row for row in client.get("/api/finance/stats/").json()["categories"]}
         self.assertEqual(payload["Everyday"]["position"], 1)
         self.assertEqual(payload["Misc"]["position"], 0, "no preference by default")
 
@@ -322,3 +322,120 @@ class ExpenseCategoryRenameTests(TestCase):
     def test_an_empty_or_too_long_name_is_refused(self):
         self.assertEqual(self.patch(self.me, {"name": ""}).status_code, 400)
         self.assertEqual(self.patch(self.me, {"name": "x" * 31}).status_code, 400)
+
+
+class MonthPlanTests(TestCase):
+    """remainder = income - savings - every other category's max(limit, spent)."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(username="plan", email="plan@example.com", password="x")
+        self.wallet = Wallet.objects.create(user=self.me, name="Main")
+
+        def make(name, **kw):
+            return ExpenseCategory.objects.create(user=self.me, name=name, **kw)
+
+        self.rent = make("Rent", monthly_limit=900, category_type="stable")
+        self.food = make("Food", monthly_limit=500)
+        self.rest = make("Unexpected", is_remainder=True)
+        self.bills = make("Bills")
+        salary = IncomeCategory.objects.create(user=self.me, name="Salary")
+        Income.objects.create(
+            user=self.me, wallet=self.wallet, category=salary, amount=2000, date=date(2026, 12, 1)
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+
+    def get(self, month=12, year=2026):
+        body = self.client.get(
+            "/api/finance/stats/", {"wallet_id": str(self.wallet.pk), "month": month, "year": year}
+        ).json()
+        return body["summary"], {r["category_name"]: r for r in body["categories"]}
+
+    def spend(self, category, amount, day=date(2026, 12, 2)):
+        Transaction.objects.create(
+            user=self.me, wallet=self.wallet, category=category, amount=amount, date=day
+        )
+
+    def put(self, path, **body):
+        data = {"year": 2026, "month": 12, **body}
+        return self.client.put(path, data, format="json")
+
+    def set_plan(self, **body):
+        return self.put("/api/finance/plan/", wallet=str(self.wallet.pk), **body)
+
+    def test_the_remainder_is_income_minus_savings_and_limits(self):
+        self.set_plan(savings=200)
+        summary, rows = self.get()
+        self.assertEqual(summary["auto_unexpected"], 2000 - 200 - 900 - 500)
+        self.assertEqual(rows["Unexpected"]["monthly_limit"], 400)
+
+    def test_going_over_a_limit_shrinks_the_remainder_and_says_where(self):
+        self.spend(self.food, 570)
+        summary, rows = self.get()
+        self.assertEqual(summary["overspent"], [{"name": "Food", "over": 70}])
+        self.assertEqual(rows["Unexpected"]["monthly_limit"], 2000 - 900 - 500 - 70)
+
+    def test_spending_in_a_category_without_a_limit_counts_too(self):
+        self.spend(self.bills, 50)
+        _, rows = self.get()
+        self.assertEqual(rows["Unexpected"]["monthly_limit"], 550)
+
+    def test_a_shortfall_is_negative_not_zero(self):
+        self.set_plan(savings=1000)
+        summary, _ = self.get()
+        self.assertEqual(summary["auto_unexpected"], -400)
+
+    def test_saved_is_income_minus_everything_spent(self):
+        self.spend(self.rest, 1900)
+        summary, _ = self.get()
+        self.assertEqual(summary["saved"], 100)
+
+    def test_a_typed_unexpected_wins_until_cleared(self):
+        self.set_plan(unexpected=150)
+        summary, rows = self.get()
+        self.assertEqual((rows["Unexpected"]["monthly_limit"], summary["auto_unexpected"]), (150, 600))
+        self.set_plan(unexpected=None)
+        self.assertEqual(self.get()[1]["Unexpected"]["monthly_limit"], 600)
+
+    def test_savings_carry_forward_but_not_backward_and_setting_one_field_keeps_the_other(self):
+        self.set_plan(savings=200)
+        self.set_plan(unexpected=10)
+        self.assertEqual(self.get()[0]["savings"], 200)
+        self.assertEqual(self.get(month=1, year=2027)[0]["savings"], 200)
+        self.assertEqual(self.get(month=11)[0]["savings"], 0)
+
+    def test_a_limit_changed_for_one_month_leaves_the_others_alone(self):
+        response = self.put(
+            "/api/finance/plan/limit/", category=str(self.bills.pk), amount=120,
+            note="insurance", year=2027, month=1,
+        )
+        self.assertEqual(response.status_code, 204)
+        january = self.get(month=1, year=2027)[1]["Bills"]
+        self.assertEqual((january["monthly_limit"], january["note"], january["overridden"]), (120, "insurance", True))
+        self.assertIsNone(self.get()[1]["Bills"]["monthly_limit"])
+
+        self.put("/api/finance/plan/limit/", category=str(self.bills.pk), amount=None, year=2027, month=1)
+        self.assertFalse(self.get(month=1, year=2027)[1]["Bills"]["overridden"])
+
+    def test_only_one_category_takes_the_remainder(self):
+        url = f"/api/finance/expense-categories/{self.bills.pk}/"
+        self.assertEqual(self.client.patch(url, {"is_remainder": True}, format="json").status_code, 200)
+        self.assertEqual(
+            list(ExpenseCategory.objects.filter(is_remainder=True).values_list("name", flat=True)), ["Bills"]
+        )
+
+    def test_a_stranger_cannot_read_or_change_my_plan(self):
+        stranger = User.objects.create_user(username="s", email="s@example.com", password="x")
+        self.client.force_authenticate(stranger)
+        self.assertEqual(self.set_plan(savings=1).status_code, 404)
+        self.assertEqual(
+            self.put("/api/finance/plan/limit/", category=str(self.food.pk), amount=1).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get("/api/finance/stats/", {"wallet_id": str(self.wallet.pk)}).status_code, 404
+        )
+
+    def test_bad_input_is_rejected(self):
+        self.assertEqual(self.set_plan(savings=-5).status_code, 400)
+        self.assertEqual(self.set_plan(month=13).status_code, 400)
+        self.assertEqual(self.client.get("/api/finance/stats/", {"month": "abc"}).status_code, 400)

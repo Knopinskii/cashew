@@ -91,7 +91,29 @@ export interface Wallet {
   id: string;
 }
 
+export interface PlanSummary {
+  income: number;
+  savings: number;
+  fixed: number;
+  varying: number;
+  overspent: { name: string; over: number }[];
+  auto_unexpected: number;
+  manual_unexpected: number | null;
+  spent: number;
+  saved: number;
+}
+
+export interface PlanData {
+  categories: Stats[];
+  summary: PlanSummary | null;
+}
+
 export interface Stats {
+  id: string;
+  default_limit: number | null;
+  overridden: boolean;
+  note: string;
+  is_remainder: boolean;
   category_name: string;
   category_type: CategoryType;
   // The stats endpoint returns plain numbers, not the strings DRF serializers
