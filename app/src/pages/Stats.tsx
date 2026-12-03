@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import { getStats, setMonthLimit } from "../services/api/stats.api";
 import BudgetCard from "../components/BudgetCard";
+import AddPlannedExpense from "../components/AddPlannedExpense";
 import MoneyEditor from "../components/MoneyEditor";
 import { formatMoney } from "../utils/currency";
 import { useWalletStore } from "../store/useWalletStore";
@@ -414,9 +415,9 @@ export default function StatsPage() {
                             {settled
                               ? "paid this month"
                               : partial
-                                ? `partly paid · usually ${money(expected)}`
+                                ? `partly paid · ${item.overridden ? "planned" : "usually"} ${money(expected)}`
                                 : expected > 0
-                                  ? `not paid yet · usually ${money(expected)}`
+                                  ? `not paid yet · ${item.overridden ? "planned" : "usually"} ${money(expected)}`
                                   : "not paid yet"}
                             {item.note && ` · ${item.note}`}
                             {item.overridden && " · changed for this month"}
@@ -447,6 +448,17 @@ export default function StatsPage() {
                   })}
                 </div>
               </div>
+            )}
+
+            {activeWallet && (
+              <AddPlannedExpense
+                key={`${year}-${month}`}
+                categories={stats}
+                month={month}
+                year={year}
+                money={money}
+                onChanged={fetchPlan}
+              />
             )}
           </>
         )}

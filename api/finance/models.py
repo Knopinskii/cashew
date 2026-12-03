@@ -4,6 +4,8 @@ from core.models import BaseModel
 class IncomeCategory(BaseModel):
     name = models.CharField(max_length=30)
     user = models.ForeignKey("users.User", on_delete=models.CASCADE,related_name="income_categories")
+    # What usually arrives from this source in a month; null means "do not plan it".
+    monthly_amount = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
 
     class Meta:
         verbose_name = "Income Category"
@@ -141,5 +143,23 @@ class MonthPlan(BaseModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["wallet", "year", "month"], name="one_plan_per_wallet_and_month"
+            )
+        ]
+
+
+class MonthIncome(BaseModel):
+    """What one income source is expected to bring in one month only."""
+
+    category = models.ForeignKey(
+        IncomeCategory, on_delete=models.CASCADE, related_name="month_amounts"
+    )
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["category", "year", "month"], name="one_income_plan_per_category_and_month"
             )
         ]

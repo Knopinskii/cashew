@@ -32,3 +32,13 @@ export async function setMonthLimit(data: {
 }) {
   return apiRequest<void>({ url: "/api/finance/plan/limit/", method: "PUT", data });
 }
+
+export async function setMonthIncome(data: {
+  category: string;
+  month: number;
+  year: number;
+  amount: number | null;
+  every_month?: boolean;
+}) {
+  return apiRequest<void>({ url: "/api/finance/plan/income/", method: "PUT", data });
+}

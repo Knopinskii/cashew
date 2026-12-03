@@ -17,4 +17,5 @@ urlpatterns = [
     path('stats/', views.StatsView.as_view()),
     path('plan/', views.MonthPlanView.as_view()),
     path('plan/limit/', views.MonthLimitView.as_view()),
+    path('plan/income/', views.MonthIncomeView.as_view()),
 ]
