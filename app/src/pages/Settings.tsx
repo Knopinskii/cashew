@@ -431,8 +431,8 @@ export default function Settings() {
                       </div>
                       <p className="text-xs text-stone-400">
                         {expenseType === "floating"
-                          ? "Groceries, eating out — the report tracks the pace."
-                          : "Rent, phone bill — the report tracks whether it is paid."}
+                          ? "Groceries, eating out — the plan tracks the pace."
+                          : "Rent, phone bill — the plan tracks whether it is paid."}
                       </p>
                     </div>
                     <div className="flex justify-end gap-2">

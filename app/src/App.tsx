@@ -8,7 +8,6 @@ import Dashboard from "./pages/Dashboard";
 import Register from "./pages/Register";
 import Settings from "./pages/Settings";
 import Stats from "./pages/Stats";
-import Report from "./pages/Report";
 import NotFound from "./pages/NotFound";
 import Bank from "./pages/Bank";
 import BankCallback from "./pages/BankCallback";
@@ -59,7 +58,6 @@ function AppRoutes() {
         element={<ProtectedRoute element={<Settings />} />}
       />
       <Route path="/plan" element={<ProtectedRoute element={<Stats />} />} />
-      <Route path="/report" element={<ProtectedRoute element={<Report />} />} />
       <Route path="/bank" element={<ProtectedRoute element={<Bank />} />} />
       <Route
         path="/bank/callback"
