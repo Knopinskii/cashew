@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import MoneyEditor from "./MoneyEditor";
 import AddPlannedIncome from "./AddPlannedIncome";
 import { setMonthIncome } from "../services/api/stats.api";
@@ -26,8 +27,10 @@ export default function IncomeSources({
   const [editing, setEditing] = useState<string | null>(null);
   const [everyMonth, setEveryMonth] = useState(true);
   const [error, setError] = useState("");
+  const [removing, setRemoving] = useState<string | null>(null);
 
-  const shown = sources.filter((s) => s.planned !== null || s.actual > 0);
+  // A planned 0 is how "not this month" is stored, so there is nothing to show.
+  const shown = sources.filter((s) => (s.planned ?? 0) > 0 || s.actual > 0);
   const link = "text-xs font-medium text-amber-700";
 
   function open(source: IncomeSource) {
@@ -49,6 +52,17 @@ export default function IncomeSources({
       await save(source.id, source.actual, false);
     } catch (err) {
       setError(describeError(err, "Could not save."));
+    }
+  }
+
+  // Removes the expectation only; money that arrived stays recorded.
+  async function remove(id: string, amount: number | null, every: boolean) {
+    setError("");
+    try {
+      await save(id, amount, every);
+      setRemoving(null);
+    } catch (err) {
+      setError(describeError(err, "Could not remove it."));
     }
   }
 
@@ -86,6 +100,14 @@ export default function IncomeSources({
                       that's all
                     </button>
                   )}
+                  {(planned ?? 0) > 0 && (
+                    <button
+                      className="text-xs font-medium text-rose-500 ml-2"
+                      onClick={() => setRemoving(removing === s.id ? null : s.id)}
+                    >
+                      remove
+                    </button>
+                  )}
                 </p>
               </div>
               <span className="w-24 text-right tabular-nums text-stone-400">
@@ -95,6 +117,39 @@ export default function IncomeSources({
                 {s.actual > 0 ? money(s.actual) : "—"}
               </span>
             </div>
+            {removing === s.id && (
+              <div className="pl-6 space-y-1 text-xs text-stone-500">
+                <p className="flex flex-wrap gap-x-3">
+                  <span>Stop expecting it:</span>
+                  {s.usual === null ? (
+                    <button className="font-medium text-rose-500" onClick={() => remove(s.id, null, false)}>
+                      yes, remove
+                    </button>
+                  ) : (
+                    <>
+                      <button className="font-medium text-rose-500" onClick={() => remove(s.id, 0, false)}>
+                        this month
+                      </button>
+                      <button className="font-medium text-rose-500" onClick={() => remove(s.id, null, true)}>
+                        every month
+                      </button>
+                    </>
+                  )}
+                  <button className="font-medium text-stone-400" onClick={() => setRemoving(null)}>
+                    cancel
+                  </button>
+                </p>
+                {s.actual > 0 && (
+                  <p>
+                    Money already received stays. Delete it in{" "}
+                    <Link to="/dashboard" className={link}>
+                      Transactions
+                    </Link>
+                    .
+                  </p>
+                )}
+              </div>
+            )}
             {editing === s.id && (
               <div className="pl-6 space-y-1">
                 <MoneyEditor
@@ -117,6 +172,16 @@ export default function IncomeSources({
           </div>
         );
       })}
+
+      {shown.some((s) => s.actual > 0) && (
+        <p className="text-xs text-stone-400">
+          Received money is edited or deleted in{" "}
+          <Link to="/dashboard" className={link}>
+            Transactions
+          </Link>
+          .
+        </p>
+      )}
 
       <AddPlannedIncome
         key={`${year}-${month}`}
