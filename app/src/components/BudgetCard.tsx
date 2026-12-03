@@ -136,6 +136,14 @@ export default function BudgetCard({
           <span className="tabular-nums">{money(o.over)}</span>
         </div>
       ))}
+      {/* Overspending is not added to the plan: it is already in the actual. */}
+      <div className="flex gap-2 text-sm font-medium border-t border-stone-100 pt-2">
+        <span className="flex-1 text-stone-700">Total spending</span>
+        {columns(
+          money(summary.fixed + summary.varying + (remainder ? Math.max(limit, 0) : 0)),
+          money(summary.spent),
+        )}
+      </div>
 
       <div className="border-t border-stone-100 pt-3 mt-3 space-y-2">
         {editing === "savings" ? (
