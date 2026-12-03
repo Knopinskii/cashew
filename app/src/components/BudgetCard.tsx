@@ -110,6 +110,7 @@ export default function BudgetCard({
       <IncomeSources
         sources={sources}
         monthOver={summary.month_over}
+        wallet={wallet}
         month={month}
         year={year}
         money={money}
