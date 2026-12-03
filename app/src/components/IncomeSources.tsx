@@ -9,6 +9,7 @@ import type { IncomeSource } from "../types";
 export default function IncomeSources({
   sources,
   monthOver,
+  wallet,
   month,
   year,
   money,
@@ -16,6 +17,7 @@ export default function IncomeSources({
 }: {
   sources: IncomeSource[];
   monthOver: boolean;
+  wallet: string;
   month: number;
   year: number;
   money: (value: number) => string;
@@ -119,6 +121,7 @@ export default function IncomeSources({
       <AddPlannedIncome
         key={`${year}-${month}`}
         sources={sources}
+        wallet={wallet}
         month={month}
         year={year}
         money={money}
