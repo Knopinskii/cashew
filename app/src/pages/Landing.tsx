@@ -11,10 +11,6 @@ const FEATURES = [
     body: "Rent and a phone bill only need a paid/not-paid check. Groceries need a pace. The plan treats each one differently instead of pretending they're the same kind of number.",
   },
   {
-    title: "Reports that compare, not just list",
-    body: "Every month is measured against the same stretch of the previous one and the long-run average — cut at the same day, so a half-finished month never looks better than it is.",
-  },
-  {
     title: "Built mobile-first",
     body: "A bottom tab bar, two-tap delete, skeleton loading — designed to be used standing at a checkout, not just at a desk.",
   },
@@ -24,7 +20,7 @@ const STEPS = [
   { n: "01", label: "Create a wallet", body: "Give it a name and a currency." },
   { n: "02", label: "Add categories", body: "Mark each one fixed or varying — rent behaves differently from coffee." },
   { n: "03", label: "Log as you spend", body: "A transaction takes one tap once you're used to it." },
-  { n: "04", label: "Check the plan", body: "See what's left, what's overdue, and how this month compares." },
+  { n: "04", label: "Check the plan", body: "See what's left and what's overdue." },
 ];
 
 const STACK = [
@@ -34,7 +30,7 @@ const STACK = [
 ];
 
 const NOTES = [
-  "Categories split into fixed and varying — the report and the plan page agree on what kind of thing each one is, rather than drawing one progress bar for both a rent payment and a grocery bill.",
+  "Categories split into fixed and varying — the plan page knows what kind of thing each one is, rather than drawing one progress bar for both a rent payment and a grocery bill.",
   "Isolation is tested, not assumed: a user can't read, edit, or spend from another user's wallet — asserted by the test suite, not left to the serializer to get right by accident.",
   "Settings read from the environment (DEBUG, ALLOWED_HOSTS, SECRET_KEY, DATABASE_URL) — the same image runs locally and in production; only the .env differs.",
 ];
@@ -84,8 +80,8 @@ export default function Landing() {
           <br className="hidden sm:block" /> I built and use every day.
         </h1>
         <p className="mt-4 text-stone-500 max-w-xl mx-auto">
-          Wallets, spending limits, and reports that actually compare
-          one month to the next — not a spreadsheet, not a demo.
+          Wallets, spending limits and your bank's transactions in one
+          place — not a spreadsheet, not a demo.
         </p>
         <div className="mt-8 flex items-center justify-center gap-3">
           <Link to="/login">

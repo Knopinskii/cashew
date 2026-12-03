@@ -2,11 +2,11 @@ import { Link, useLocation } from "react-router-dom";
 import { useInboxStore } from "../store/useInboxStore";
 
 const tabs = [
-  { label: "Inbox", path: "/inbox" },
   { label: "Bank", path: "/bank" },
+  { label: "Inbox", path: "/inbox" },
 ];
 
-// Inbox and Bank are one section: what the bank sent, and how it is connected.
+// Bank and Inbox are one section: how it is connected, and what it sent.
 // Both pages show these tabs, so neither is a button you have to hunt for.
 export default function InboxTabs() {
   const { pathname } = useLocation();

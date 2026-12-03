@@ -7,7 +7,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "What Cashew is",
     body: [
-      "Cashew is a personal finance tracker: wallets, spending limits, reports and, optionally, a read-only import of your own bank transactions. It is a small personal project, not a company, and it is provided free of charge.",
+      "Cashew is a personal finance tracker: wallets, spending limits, summaries and, optionally, a read-only import of your own bank transactions. It is a small personal project, not a company, and it is provided free of charge.",
     ],
   },
   {
@@ -19,7 +19,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "Not financial advice",
     body: [
-      "Reports, projections and summaries are arithmetic over the data you and your bank provide. They are not financial, tax or investment advice, and they can be wrong if the data is incomplete or a transaction is categorised incorrectly. Check important figures against your bank.",
+      "Totals and summaries are arithmetic over the data you and your bank provide. They are not financial, tax or investment advice, and they can be wrong if the data is incomplete or a transaction is categorised incorrectly. Check important figures against your bank.",
     ],
   },
   {

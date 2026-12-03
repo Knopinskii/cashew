@@ -8,16 +8,15 @@ import { signOut } from "../services/api/session";
 
 const navItems = [
   { label: "Transactions", short: "List", path: "/dashboard" },
-  { label: "Report", short: "Report", path: "/report" },
   { label: "Plan", short: "Plan", path: "/plan" },
-  { label: "Inbox", short: "Inbox", path: "/inbox" },
+  { label: "Bank", short: "Bank", path: "/bank" },
   { label: "Settings", short: "Settings", path: "/settings" },
 ];
 
-// The bank page belongs to the Inbox section, so Inbox stays lit there.
+// The inbox belongs to the Bank section, so Bank stays lit there.
 function isActivePath(itemPath: string, pathname: string) {
-  return itemPath === "/inbox"
-    ? pathname === "/inbox" || pathname === "/bank"
+  return itemPath === "/bank"
+    ? pathname === "/bank" || pathname === "/inbox"
     : pathname === itemPath;
 }
 
@@ -136,7 +135,7 @@ export default function Navbar() {
               }`}
             >
               {item.label}
-              {item.path === "/inbox" && inboxCount > 0 && (
+              {item.path === "/bank" && inboxCount > 0 && (
                 <span className="ml-1.5 inline-flex items-center justify-center min-w-5 px-1.5 text-[10px] font-semibold text-white bg-amber-600 rounded-full">
                   {inboxCount}
                 </span>
@@ -174,7 +173,7 @@ export default function Navbar() {
                 }`}
               />
               {item.short}
-              {item.path === "/inbox" && inboxCount > 0 && (
+              {item.path === "/bank" && inboxCount > 0 && (
                 <span className="ml-1 inline-flex items-center justify-center min-w-4 px-1 text-[9px] font-semibold text-white bg-amber-600 rounded-full align-middle">
                   {inboxCount}
                 </span>
