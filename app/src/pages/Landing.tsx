@@ -3,16 +3,16 @@ import { Button } from "../components/ui";
 
 const FEATURES = [
   {
+    title: "Connected straight to the bank",
+    body: "No typing in receipts: my bank accounts sync a few times a day. A shop it has seen before is filed by itself and flagged for me to check; anything new waits for a category.",
+  },
+  {
     title: "A plan for any month",
     body: "Expected income, fixed bills and limits, set before the month starts, then compared with what actually arrived and what was actually spent.",
   },
   {
     title: "Savings first",
     body: "Set what to save, and the app works out what is left for the unexpected. Overspend somewhere else and that number shrinks to match.",
-  },
-  {
-    title: "Bank transactions, sorted",
-    body: "My bank accounts sync a few times a day. A shop it has seen before is filed by itself and flagged for me to check; anything new waits for a category.",
   },
   {
     title: "Multiple wallets",
@@ -92,8 +92,9 @@ export default function Landing() {
           <br className="hidden sm:block" /> I built and use every day.
         </h1>
         <p className="mt-4 text-stone-500 max-w-xl mx-auto">
-          Wallets, spending limits and your bank's transactions in one
-          place — not a spreadsheet, not a demo.
+          It connects straight to my bank: transactions arrive by
+          themselves and land in a monthly plan. Not a spreadsheet, not a
+          demo.
         </p>
         <div className="mt-8 flex items-center justify-center gap-3">
           <Link to="/login">
