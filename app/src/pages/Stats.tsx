@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import { getStats, setMonthLimit } from "../services/api/stats.api";
 import BudgetCard from "../components/BudgetCard";
@@ -11,8 +11,17 @@ import PeriodSwitcher from "../components/PeriodSwitcher";
 import { ErrorState, EmptyState, PlanSkeleton } from "../components/StateViews";
 import type { PlanSummary, Stats } from "../types";
 
+const tabs = [
+  { label: "Plan", to: "/plan", categories: false },
+  { label: "Categories", to: "/plan?tab=categories", categories: true },
+];
+
 export default function StatsPage() {
   const navigate = useNavigate();
+  // The tab lives in the address, so a reload stays where you were and the
+  // menu link always opens the plan itself.
+  const [params] = useSearchParams();
+  const showCategories = params.get("tab") === "categories";
   const [stats, setStats] = useState<Stats[]>([]);
   const [summary, setSummary] = useState<PlanSummary | null>(null);
   // Which category's limit for this month is being edited.
@@ -107,6 +116,27 @@ export default function StatsPage() {
 
         <PeriodSwitcher />
 
+        <div className="flex gap-1 p-1 bg-stone-100 rounded-2xl w-fit">
+          {tabs.map((tab) => {
+            const active = tab.categories === showCategories;
+            return (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                replace
+                aria-current={active ? "page" : undefined}
+                className={`px-4 py-1.5 text-sm font-medium rounded-xl transition-colors ${
+                  active
+                    ? "bg-white text-amber-700 shadow-sm"
+                    : "text-stone-500 hover:text-stone-700"
+                }`}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </div>
+
         {loading ? (
           <PlanSkeleton />
         ) : error ? (
@@ -120,7 +150,7 @@ export default function StatsPage() {
           />
         ) : (
           <>
-            {summary && activeWallet && (
+            {!showCategories && summary && activeWallet && (
               <BudgetCard
                 key={`${activeWallet}-${year}-${month}`}
                 summary={summary}
@@ -133,7 +163,7 @@ export default function StatsPage() {
               />
             )}
 
-            {varying.length > 0 && (
+            {showCategories && varying.length > 0 && (
               <div>
                 <p className="text-xs font-medium text-stone-400 uppercase tracking-widest mb-2 px-1">
                   Varies
@@ -235,7 +265,7 @@ export default function StatsPage() {
               </div>
             )}
 
-            {fixed.length > 0 && (
+            {showCategories && fixed.length > 0 && (
               <div>
                 <p className="text-xs font-medium text-stone-400 uppercase tracking-widest mb-2 px-1">
                   Fixed
@@ -319,7 +349,7 @@ export default function StatsPage() {
               </div>
             )}
 
-            {activeWallet && (
+            {showCategories && activeWallet && (
               <AddPlannedExpense
                 key={`${year}-${month}`}
                 categories={stats}
