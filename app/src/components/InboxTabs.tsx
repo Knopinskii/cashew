@@ -4,10 +4,11 @@ import { useInboxStore } from "../store/useInboxStore";
 const tabs = [
   { label: "Bank", path: "/bank" },
   { label: "Inbox", path: "/inbox" },
+  { label: "Remembered", path: "/rules" },
 ];
 
-// Bank and Inbox are one section: how it is connected, and what it sent.
-// Both pages show these tabs, so neither is a button you have to hunt for.
+// One section: how the bank is connected, what it sent, and which names are
+// booked by themselves. Every page of it shows these tabs.
 export default function InboxTabs() {
   const { pathname } = useLocation();
   const count = useInboxStore((s) => s.pending + s.toCheck);
