@@ -47,7 +47,7 @@ Cashew is a personal finance manager.
 - Backend: Python 3.13, Django 6, DRF, PostgreSQL 17, Gunicorn, Djoser + SimpleJWT, uv
 - Frontend: React 19, TypeScript, React Router v7, Tailwind v4, Axios, Zustand, Vite
 - Deploy: backend on an UpCloud VPS (London, Ubuntu 26.04, 2 GB) at `api.knopinskii.com` (Docker Compose + Caddy, deployed by hand over SSH); frontend live on Cloudflare at `knopinskii.com`
-- **UpCloud account is still on a TRIAL (7 days from 2026-11-30): click Upgrade before ~2026-12-07 or the server and its disk are deleted.** The first server was deleted exactly this way at the end of its trial.
+- UpCloud was upgraded from the trial on 2026-12-07, after the server had already been stopped that day (it came back with its disk intact). The first server was deleted when its trial ended.
 
 **Stack (still to add for MVP):** GitHub Actions auto-deploy. Sentry (both sides) and Cloudflare Pages are in.
 Anything else previously listed here (PostHog, Anthropic SDK) is post-MVP — do not assume it exists.
@@ -65,7 +65,7 @@ Anything else previously listed here (PostHog, Anthropic SDK) is post-MVP — do
 - Error handling (401 interceptor, try/catch in modal)
 - BaseModel (UUID, created_at, updated_at)
 - Typed apiRequest<T>
-- Stats endpoint `/api/finance/stats/`
+- Stats endpoint `/api/finance/stats/` (`finance/plan.py`), returns `{categories, summary}`
 - Plan page with progress bars
 - Currency symbols everywhere (modal, settings, plan page)
 - Day of week in transaction list
@@ -73,8 +73,7 @@ Anything else previously listed here (PostHog, Anthropic SDK) is post-MVP — do
 - Wallet switcher in Navbar
 - Month filter on Dashboard (backend supports `wallet_id`, `month`, `year` on incomes/transactions)
 - health + check_auth endpoints
-- Report page — spending vs. same days last month, vs. all-time average, daily pace and projection
-- Categories split into `stable` (fixed, e.g. rent) and `floating` (varies, e.g. groceries) — Plan and Report both read this
+- Categories split into `stable` (fixed, e.g. rent) and `floating` (varies, e.g. groceries) — the Plan reads this
 - Mobile layout — bottom tab bar under 768px, PeriodSwitcher with a year stepper
 - Skeleton loading states, retryable error states, non-destructive empty states
 - Two-step delete confirmation
@@ -95,6 +94,8 @@ Anything else previously listed here (PostHog, Anthropic SDK) is post-MVP — do
 - Bank sync: Enable Banking Production app (restricted mode, own linked accounts only, Aktia connected). `manage.py sync_banks` syncs every active connection's accounts that have a wallet; cron runs `scripts/sync-banks.sh` four times a day (05, 10, 15, 20 UTC, i.e. 07/12/17/22 Helsinki in winter) to stay under banks' ~4-a-day limit for unattended access. A failing account is reported to Sentry and does not stop the others; connections expiring within 14 days or already expired are reported too. The inbox's "Sync now" button stays for manual pulls and overlapping runs are harmless (rows are keyed by the bank's reference).
 - Tokens out of localStorage: HttpOnly refresh cookie with rotation, access token in memory, strict CSP for the frontend (see Known Issues for the details and the dev-setup catch)
 - Landing page at `/` (PR #69) — pitch, how-it-works, features, stack, roadmap; `PublicRoute` sends a logged-in visitor straight to `/dashboard` instead of showing the pitch. Catch-all `*` route now falls back to `/` instead of `/login`. Starter-template favicon swapped for an actual one (`app/public/favicon.svg`).
+- Monthly plan (`finance/plan.py`, `BudgetCard.tsx`): any month can be planned. Expected income per source (`IncomeCategory.monthly_amount`, `MonthIncome` for one month; a planned 0 means "not this month"), per-month limits (`MonthLimit`), a savings goal and an optional hand-typed limit (`MonthPlan`). One category (`is_remainder`, "Unexpected") gets what is left: income - savings goal - every other category's max(limit, spent). A running month counts max(actual, expected) per source, a finished one only what arrived. Changing the savings goal drops the hand-typed limit.
+- The Bank section (`/bank`, tabs Bank | Inbox): connection status, remembered names can be added and edited by hand, Remove all / Skip all, each row says which bank it came from, a connection sharing no accounts can be removed. The Report page and its endpoint were removed.
 
 ## MVP Definition
 Deployed, and the user actually tracks their own budget in it daily.
@@ -153,12 +154,13 @@ Charts are especially tempting — resist. Graphs over three weeks of data are u
 - Cloudflare DNS record `api` must be "DNS only" (grey cloud) so Caddy can get its own certificate.
 
 ## Known Issues (not blocking MVP)
-- **Database backups only partly done.** `scripts/backup.sh` runs daily from cron on the server (03:15 UTC, 14 days kept, restore into a scratch DB verified), but copies still live on the same disk — set `RCLONE_REMOTE` (R2 / B2) so each dump leaves the server. Until then losing the server still loses the data. It already cost us once. On 2026-11-30 UpCloud deleted the first server when its trial ended; the Postgres volume went with it (only test data, luckily). The new server was rebuilt from git in an evening because the compose files and Caddyfile are committed — the `.env` and the data are the parts that are not. Fix before real data goes in. Real transaction data lives in one Docker volume (`cashew_pgdata`) on one VPS with zero copies anywhere else — a disk failure, a provider outage, or one careless `docker volume rm` and months of tracked spending are gone for good. This is a bigger real-world risk than most of the security items below; fix before the others. A daily `pg_dump` via cron pushed to S3/Backblaze is enough at this scale, ~1 hour.
+- **Database backups only partly done.** `scripts/backup.sh` runs daily from cron on the server (03:15 UTC, 14 days kept, restore into a scratch DB verified), but the automatic copies still live on the same disk (one manual download was made on 2026-12-07) — set `RCLONE_REMOTE` (R2 / B2) so each dump leaves the server. Until then losing the server still loses the data. It already cost us once. On 2026-11-30 UpCloud deleted the first server when its trial ended; the Postgres volume went with it (only test data, luckily). The new server was rebuilt from git in an evening because the compose files and Caddyfile are committed — the `.env` and the data are the parts that are not. Fix before real data goes in. Real transaction data lives in one Docker volume (`cashew_pgdata`) on one VPS with zero copies anywhere else — a disk failure, a provider outage, or one careless `docker volume rm` and months of tracked spending are gone for good. This is a bigger real-world risk than most of the security items below; fix before the others. A daily `pg_dump` via cron pushed to S3/Backblaze is enough at this scale, ~1 hour.
 - Sign-in tokens (done, step two after the CSP): the refresh token is an `HttpOnly`, `SameSite=Strict` cookie on path `/api/auth/jwt/` (`Secure` unless `DEBUG`), rotated on every refresh with the old one blacklisted (`token_blacklist` app); the refresh endpoint reads the cookie only, never the body; logout revokes the token server-side. The access token lives in memory; a reload restores it from the cookie before any protected route renders (`session.ts`, `useAuthStore`). Only a harmless `has-session` flag stays in localStorage. What is left: an XSS script can still call the API while the page is open (the CSP in `app/public/_headers` is the defence for that; anything new the frontend loads from outside must be added there: currently the API and `*.ingest.de.sentry.io`). Things to remember: (1) **in local development open the frontend and the API on the same host name**, `localhost` for both (`VITE_API_URL=http://localhost:8000/`), because `127.0.0.1` vs `localhost` count as different sites and the cookie is then not stored; (2) refresh tokens are single use, so two tabs refreshing at the very same moment can sign one of them out (reload fixes it); (3) the blacklist tables grow: run `manage.py flushexpiredtokens` now and then (not scheduled yet).
-- **Registration is open to anyone** (decided to leave it open on 2026-12-01 while Vladimir is the only user). Harmless today. It becomes a real problem the day Enable Banking runs in Production: any stranger could register and connect *their own* bank through the app, making Cashew a processor of other people's bank data. Close registration (or require an invite) before that day.
-- No uptime monitoring — the 2026-11-30 outage was only noticed by accident. `/api/core/health/` exists but nothing polls it; a free UptimeRobot check on `https://api.knopinskii.com/api/core/health/` would do, ~5 minutes.
+- **Registration is open to anyone** (decided to leave it open on 2026-12-01 while there is one user). The Enable Banking app is now in Production, restricted mode (only accounts linked in their Control Panel). Close registration or require an invite before ever leaving restricted mode, or Cashew would process strangers' bank data.
+- No uptime monitoring — both outages (2026-11-30, 2026-12-07) were noticed by accident. A free UptimeRobot check on `https://api.knopinskii.com/api/core/health/` would do, ~5 minutes.
 - HSTS is set to one hour on both the API (`SECURE_HSTS_SECONDS`) and the frontend (`app/public/_headers`) on purpose. Raise to a day after a few quiet days, then a year; do not add `includeSubDomains` or `preload` without a reason.
-- The Enable Banking application is a Sandbox one: real banks (Aktia) answer `WRONG_ASPSP_PROVIDED` for it. Aktia is listed on their site, so ask support / the Control Panel how to get a Production (linked accounts) application.
+- Bank dates are the day the bank booked the payment, not the day of the purchase, and rows appear only once booked. Checked 2026-12-07: Aktia and S-Pankki send no `transaction_date`, no pending rows and no date in the description, so the app cannot recover it. The date of a booked transaction can be edited by hand.
+- A page without styles right after a deploy: for a missing `/assets/*` file Cloudflare Pages answers with the HTML page, and the zone's Browser Cache TTL (4 h) lets the browser keep that answer. Fix in the Cloudflare dashboard (Caching → Configuration → Browser Cache TTL → Respect Existing Headers); Pages itself already sends `max-age=0`. Until then: hard reload.
 - Static files for the Django admin are not served (2.4), so the admin has no CSS with `DEBUG=False`. There are no superusers on the server, so nobody uses it.
 - No `og:image` for link previews (title, description and `og:` text tags are in `app/index.html`).
 - Server housekeeping runs weekly from cron via `scripts/maintenance.sh` (expired token rows, unused Docker images, old build cache). Disk was 53% after the first cleanup on 2026-12-01.
