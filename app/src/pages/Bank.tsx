@@ -2,12 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "../components/ui";
 import Navbar from "../components/Navbar";
 import InboxTabs from "../components/InboxTabs";
-import RulesCard from "../components/RulesCard";
 import { ErrorState, SettingsSkeleton } from "../components/StateViews";
 import {
   getBankConnections,
   getBanks,
-  getMerchantRules,
   removeBankConnection,
   setAccountWallet,
   startBankConnection,
@@ -15,7 +13,7 @@ import {
 } from "../services/api/banking.api";
 import { getWallets } from "../services/api/wallet.api";
 import { describeError } from "../services/api/errors";
-import type { BankAccount, BankConnection, MerchantRule, Wallet } from "../types";
+import type { BankAccount, BankConnection, Wallet } from "../types";
 
 const COUNTRY = "FI";
 
@@ -55,7 +53,6 @@ function accountStatus(account: BankAccount, expired: boolean) {
 export default function Bank() {
   const [connections, setConnections] = useState<BankConnection[]>([]);
   const [wallets, setWallets] = useState<Wallet[]>([]);
-  const [rules, setRules] = useState<MerchantRule[]>([]);
   const [banks, setBanks] = useState<string[]>([]);
   const [bank, setBank] = useState("");
   const [loading, setLoading] = useState(true);
@@ -70,14 +67,12 @@ export default function Bank() {
     setLoading(true);
     setLoadError("");
     try {
-      const [conns, ws, rs] = await Promise.all([
+      const [conns, ws] = await Promise.all([
         getBankConnections(),
         getWallets(),
-        getMerchantRules(),
       ]);
       setConnections(conns);
       setWallets(ws);
-      setRules(rs);
     } catch (err) {
       setLoadError(describeError(err, "Could not load the bank settings."));
     } finally {
@@ -132,10 +127,6 @@ export default function Bank() {
     } catch (err) {
       setConnectError(describeError(err, "Could not remove the connection."));
     }
-  }
-
-  async function reloadRules() {
-    setRules(await getMerchantRules());
   }
 
   async function sync(accountId: string) {
@@ -288,8 +279,6 @@ export default function Bank() {
                 </Card>
               );
             })}
-
-            <RulesCard rules={rules} onChanged={reloadRules} />
 
             <Card>
               <div className="px-5 py-4 space-y-3">

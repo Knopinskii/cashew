@@ -12,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import Bank from "./pages/Bank";
 import BankCallback from "./pages/BankCallback";
 import Inbox from "./pages/Inbox";
+import Rules from "./pages/Rules";
 import Privacy from "./pages/Privacy";
 import Terms from "./pages/Terms";
 
@@ -64,6 +65,7 @@ function AppRoutes() {
         element={<ProtectedRoute element={<BankCallback />} />}
       />
       <Route path="/inbox" element={<ProtectedRoute element={<Inbox />} />} />
+      <Route path="/rules" element={<ProtectedRoute element={<Rules />} />} />
       <Route path="/privacy" element={<Privacy />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="*" element={<NotFound />} />

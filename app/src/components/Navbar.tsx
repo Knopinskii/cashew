@@ -13,10 +13,11 @@ const navItems = [
   { label: "Settings", short: "Settings", path: "/settings" },
 ];
 
-// The inbox belongs to the Bank section, so Bank stays lit there.
+// The inbox and the remembered names belong to the Bank section, so Bank
+// stays lit there.
 function isActivePath(itemPath: string, pathname: string) {
   return itemPath === "/bank"
-    ? pathname === "/bank" || pathname === "/inbox"
+    ? ["/bank", "/inbox", "/rules"].includes(pathname)
     : pathname === itemPath;
 }
 
