@@ -3,6 +3,18 @@ import { Button } from "../components/ui";
 
 const FEATURES = [
   {
+    title: "Connected straight to the bank",
+    body: "No typing in receipts: my bank accounts sync a few times a day. A shop it has seen before is filed by itself and flagged for me to check; anything new waits for a category.",
+  },
+  {
+    title: "A plan for any month",
+    body: "Expected income, fixed bills and limits, set before the month starts, then compared with what actually arrived and what was actually spent.",
+  },
+  {
+    title: "Savings first",
+    body: "Set what to save, and the app works out what is left for the unexpected. Overspend somewhere else and that number shrinks to match.",
+  },
+  {
     title: "Multiple wallets",
     body: "Track separate wallets in different currencies — cash, cards, savings — without mixing the numbers.",
   },
@@ -80,8 +92,9 @@ export default function Landing() {
           <br className="hidden sm:block" /> I built and use every day.
         </h1>
         <p className="mt-4 text-stone-500 max-w-xl mx-auto">
-          Wallets, spending limits and your bank's transactions in one
-          place — not a spreadsheet, not a demo.
+          It connects straight to my bank: transactions arrive by
+          themselves and land in a monthly plan. Not a spreadsheet, not a
+          demo.
         </p>
         <div className="mt-8 flex items-center justify-center gap-3">
           <Link to="/login">
@@ -150,8 +163,8 @@ export default function Landing() {
             Most budgeting apps I tried were either too simple to be useful
             or too complex to open twice. Cashew is neither — it's a small
             tool I actually reach for daily to log what I spend, see whether
-            a category is still under its limit, and check how this month
-            is shaping up against the last one. It isn't a portfolio piece
+            a category is still under its limit, and plan what the rest of
+            the month leaves for savings. It isn't a portfolio piece
             I stopped touching after the demo; it's the thing tracking my
             own money right now.
           </p>
