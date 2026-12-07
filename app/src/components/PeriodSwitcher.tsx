@@ -24,10 +24,10 @@ export default function PeriodSwitcher() {
 
   // The strip scrolls, but nothing dragged the selected month into view: on a
   // phone you would open the app in September and see January.
-  // Next year is reachable because a month can be planned ahead; further than
-  // that there is nothing to plan or look at yet.
+  // Months can be planned ahead. Five years covers long goals without letting
+  // the arrow run off into decades of empty pages.
   const currentYear = new Date().getFullYear();
-  const canGoForward = year < currentYear + 1;
+  const canGoForward = year < currentYear + 5;
 
   // Stepping a year from December or January means "the next month along", so
   // it lands on January or December. From any other month the month is kept,
@@ -68,7 +68,7 @@ export default function PeriodSwitcher() {
           onClick={() => stepYear(1)}
           disabled={!canGoForward}
           aria-label="Next year"
-          title={canGoForward ? undefined : "Plans go one year ahead"}
+          title={canGoForward ? undefined : "Plans go five years ahead"}
           className={`w-6 h-6 flex items-center justify-center rounded-lg transition-colors ${
             canGoForward
               ? "text-stone-400 hover:text-stone-700 hover:bg-stone-100"
