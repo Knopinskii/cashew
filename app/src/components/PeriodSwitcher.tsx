@@ -29,6 +29,15 @@ export default function PeriodSwitcher() {
   const currentYear = new Date().getFullYear();
   const canGoForward = year < currentYear + 1;
 
+  // Stepping a year from December or January means "the next month along", so
+  // it lands on January or December. From any other month the month is kept,
+  // which compares March with March.
+  function stepYear(by: 1 | -1) {
+    setYear(year + by);
+    if (by === 1 && month === 12) setMonth(1);
+    if (by === -1 && month === 1) setMonth(12);
+  }
+
   const activeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -46,7 +55,7 @@ export default function PeriodSwitcher() {
           end at exactly the same place instead of one pixel apart. */}
       <div className="flex items-center gap-0.5 shrink-0 pb-2 border-b-2 border-transparent">
         <button
-          onClick={() => setYear(year - 1)}
+          onClick={() => stepYear(-1)}
           aria-label="Previous year"
           className="w-6 h-6 flex items-center justify-center rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors"
         >
@@ -56,7 +65,7 @@ export default function PeriodSwitcher() {
           {year}
         </span>
         <button
-          onClick={() => setYear(year + 1)}
+          onClick={() => stepYear(1)}
           disabled={!canGoForward}
           aria-label="Next year"
           title={canGoForward ? undefined : "Plans go one year ahead"}
