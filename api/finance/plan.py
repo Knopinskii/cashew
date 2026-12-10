@@ -1,6 +1,12 @@
 """The month's plan: what is spoken for, and what is left for the unexpected.
 
-remainder = income - savings goal - every other category's max(limit, spent)
+remainder = income - savings goal - every other category's limit
+
+A category that goes over its limit keeps the limit it was given, and the
+excess is moved into the remainder as spending: an unplanned cost is exactly
+what that pot is for. The arithmetic is unchanged — the excess used to be
+subtracted from the remainder's allowance instead — but it is now visible as
+money spent rather than an allowance that quietly shrank.
 
 income is counted per source: while the month is running, the larger of what is
 expected and what has arrived; once the month is over, only what arrived.
@@ -106,6 +112,10 @@ def build(user, wallet, year, month):
             "position": category.position,
             "is_remainder": category.is_remainder,
             "spent": spent,
+            # What the category really cost, kept apart from `spent` because
+            # the excess is moved out below and the real figure must survive.
+            "actual_spent": spent,
+            "moved_out": ZERO,
         }
         rows.append(row)
         if category.is_remainder:
@@ -113,10 +123,25 @@ def build(user, wallet, year, month):
         elif limit:
             totals[category.category_type] += limit
             if spent > limit:
+                row["moved_out"] = spent - limit
                 overspent.append({"name": category.name, "over": spent - limit})
         else:
             # No limit: whatever was spent is already gone.
             totals[category.category_type] += spent
+
+    over_total = sum((r["moved_out"] for r in rows), ZERO)
+    if remainder and over_total:
+        for r in rows:
+            if r["moved_out"]:
+                # The limit stands; only what exceeded it leaves the category.
+                r["spent"] = r["monthly_limit"]
+        remainder["spent"] += over_total
+    else:
+        # Without a remainder there is nowhere to put it, so nothing moves and
+        # the rows must not claim otherwise.
+        over_total = ZERO
+        for r in rows:
+            r["moved_out"] = ZERO
 
     summary = None
     if wallet:
@@ -129,13 +154,16 @@ def build(user, wallet, year, month):
             (x["actual"] if x["planned"] is None else x["planned"] for x in sources), ZERO
         )
         savings = savings_goal(wallet, year, month)
-        over_total = sum((o["over"] for o in overspent), ZERO)
-        auto = income - savings - totals["stable"] - totals["floating"] - over_total
+        # The excess is not taken off the allowance any more: it is spending
+        # against it. Doing both would count it twice.
+        auto = income - savings - totals["stable"] - totals["floating"]
+        if not remainder:
+            auto -= sum((o["over"] for o in overspent), ZERO)
         plan = MonthPlan.objects.filter(wallet=wallet, year=year, month=month).first()
         manual = plan.unexpected if plan else None
         limit = manual if manual is not None else auto
         remainder_spent = remainder["spent"] if remainder else ZERO
-        committed = totals["stable"] + totals["floating"] + over_total
+        committed = totals["stable"] + totals["floating"]
         summary = {
             "month_over": month_over,
             "sources": sources,
@@ -149,6 +177,8 @@ def build(user, wallet, year, month):
             "fixed": totals["stable"],
             "varying": totals["floating"],
             "overspent": overspent,
+            # How much of that overspending the remainder took on.
+            "absorbed": over_total,
             "auto_unexpected": auto,
             "manual_unexpected": manual,
             "spent": spent_total,

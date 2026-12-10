@@ -369,11 +369,52 @@ class MonthPlanTests(TestCase):
         self.assertEqual(summary["auto_unexpected"], 2000 - 200 - 900 - 500)
         self.assertEqual(rows["Unexpected"]["monthly_limit"], 400)
 
-    def test_going_over_a_limit_shrinks_the_remainder_and_says_where(self):
+    def test_going_over_a_limit_moves_the_excess_into_the_remainder(self):
         self.spend(self.food, 570)
         summary, rows = self.get()
+
+        # The limit that was set stands, and the category is shown spending it.
+        self.assertEqual(rows["Food"]["monthly_limit"], 500)
+        self.assertEqual(rows["Food"]["spent"], 500)
+        # What it really cost is kept, so the page can still say so.
+        self.assertEqual(rows["Food"]["actual_spent"], 570)
+        self.assertEqual(rows["Food"]["moved_out"], 70)
+
+        # The excess lands in the remainder as spending, named.
+        self.assertEqual(rows["Unexpected"]["monthly_limit"], 2000 - 900 - 500)
+        self.assertEqual(rows["Unexpected"]["spent"], 70)
         self.assertEqual(summary["overspent"], [{"name": "Food", "over": 70}])
-        self.assertEqual(rows["Unexpected"]["monthly_limit"], 2000 - 900 - 500 - 70)
+        self.assertEqual(summary["absorbed"], 70)
+
+    def test_moving_the_excess_changes_nothing_about_the_money(self):
+        """The old model took the excess off the remainder's allowance. This one
+        spends it from the allowance instead, which has to come to the same."""
+        self.spend(self.food, 570)
+        _, rows = self.get()
+        rest = rows["Unexpected"]
+
+        left = rest["monthly_limit"] - rest["spent"]
+        self.assertEqual(left, 2000 - 900 - 500 - 70)
+
+    def test_nothing_is_counted_twice_or_lost(self):
+        self.spend(self.food, 570)
+        self.spend(self.rest, 30)
+        summary, rows = self.get()
+
+        # Every row's own figure, added up, is what was really spent.
+        self.assertEqual(sum(r["spent"] for r in rows.values()), 600)
+        self.assertEqual(summary["spent"], 600)
+
+    def test_without_a_remainder_nothing_moves(self):
+        self.rest.delete()
+        self.spend(self.food, 570)
+        summary, rows = self.get()
+
+        self.assertEqual(rows["Food"]["spent"], 570)
+        self.assertEqual(rows["Food"]["moved_out"], 0)
+        self.assertEqual(summary["absorbed"], 0)
+        # The allowance still has to answer for it, as it used to.
+        self.assertEqual(summary["auto_unexpected"], 2000 - 900 - 500 - 70)
 
     def test_spending_in_a_category_without_a_limit_counts_too(self):
         self.spend(self.bills, 50)
