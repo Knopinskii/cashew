@@ -130,13 +130,22 @@ export default function BudgetCard({
       )}
       {row("Varying", summary.varying, sum(varying, (c) => c.spent))}
       {remainder && row(remainder.category_name, Math.max(limit, 0), remainder.spent)}
+      {/* Indented under the remainder, because that is the row these amounts
+          are now part of: a category keeps the limit it was given and the
+          excess is spent from here instead. */}
       {summary.overspent.map((o) => (
-        <div key={o.name} className="flex justify-between gap-3 text-sm text-rose-500">
-          <span>{o.name}: over its limit</span>
-          <span className="tabular-nums">{money(o.over)}</span>
+        <div
+          key={o.name}
+          className="flex items-baseline gap-2 text-xs text-rose-500 pl-3"
+        >
+          <span className="flex-1">
+            {remainder ? "↳ " : ""}
+            {o.name} over its limit
+            {remainder ? `, moved to ${remainder.category_name}` : ""}
+          </span>
+          <span className="w-24 text-right tabular-nums">{money(o.over)}</span>
         </div>
       ))}
-      {/* Overspending is not added to the plan: it is already in the actual. */}
       <div className="flex gap-2 text-sm font-medium border-t border-stone-100 pt-2">
         <span className="flex-1 text-stone-700">Total spending</span>
         {columns(
@@ -241,6 +250,15 @@ export default function BudgetCard({
                     <span className="text-stone-500">Spent</span>
                     <span className={amount}>{money(remainder.spent)}</span>
                   </div>
+                  {summary.absorbed > 0 && (
+                    <p className="text-xs text-stone-400">
+                      Includes {money(summary.absorbed)} that went over other
+                      categories' limits:{" "}
+                      {summary.overspent
+                        .map((o) => `${o.name} ${money(o.over)}`)
+                        .join(", ")}
+                    </p>
+                  )}
                   <div className={line}>
                     <span className="text-stone-500">
                       {left < 0 ? "Over the limit by" : "Left to spend"}

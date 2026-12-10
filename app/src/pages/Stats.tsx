@@ -107,6 +107,14 @@ export default function StatsPage() {
   const money = (value: number) =>
     formatMoney(value, activeWalletObj?.currency ?? "");
 
+  // Where a category's overspending went, and what it is called there.
+  const remainderName =
+    stats.find((s) => s.is_remainder)?.category_name ?? "the remainder";
+  const movedIn = stats
+    .filter((s) => s.moved_out > 0)
+    .map((s) => `${money(s.moved_out)} ${s.category_name}`)
+    .join(", ");
+
   return (
     <div className="min-h-screen bg-stone-50">
       <Navbar />
@@ -239,11 +247,22 @@ export default function StatsPage() {
                               : `${money(limit - spent)} left · what remains of this month's income`
                             : limit === 0
                             ? "No limit set"
-                            : left > 0
-                              ? `${money(left)} left`
-                              : left === 0
-                                ? "Limit reached"
-                                : `${money(-left)} over the limit`}
+                            : item.moved_out > 0
+                              ? // The limit stands and the rest was not lost:
+                                // say what it really cost and where it went.
+                                `${money(item.actual_spent)} spent · ${money(
+                                  item.moved_out,
+                                )} over, moved to ${remainderName}`
+                              : left > 0
+                                ? `${money(left)} left`
+                                : left === 0
+                                  ? "Limit reached"
+                                  : `${money(-left)} over the limit`}
+                          {item.is_remainder && movedIn && (
+                            <span className="block mt-0.5">
+                              Includes {movedIn} over its limit
+                            </span>
+                          )}
                           {item.note && ` · ${item.note}`}
                           {item.overridden && " · changed for this month"}
                           {!item.is_remainder && editing !== item.id && (
@@ -311,13 +330,20 @@ export default function StatsPage() {
                                   : "text-stone-400"
                             }`}
                           >
-                            {settled
-                              ? "paid this month"
-                              : partial
-                                ? `partly paid · ${item.overridden ? "planned" : "usually"} ${money(expected)}`
-                                : expected > 0
-                                  ? `not paid yet · ${item.overridden ? "planned" : "usually"} ${money(expected)}`
-                                  : "not paid yet"}
+                            {item.moved_out > 0
+                              ? // The bill came in above its usual amount. The
+                                // limit stands; the difference is spent from
+                                // the remainder, and both figures are shown.
+                                `paid ${money(item.actual_spent)} · ${money(
+                                  item.moved_out,
+                                )} over, moved to ${remainderName}`
+                              : settled
+                                ? "paid this month"
+                                : partial
+                                  ? `partly paid · ${item.overridden ? "planned" : "usually"} ${money(expected)}`
+                                  : expected > 0
+                                    ? `not paid yet · ${item.overridden ? "planned" : "usually"} ${money(expected)}`
+                                    : "not paid yet"}
                             {item.note && ` · ${item.note}`}
                             {item.overridden && " · changed for this month"}
                             {editing !== item.id && (

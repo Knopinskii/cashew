@@ -112,6 +112,8 @@ export interface PlanSummary {
   fixed: number;
   varying: number;
   overspent: { name: string; over: number }[];
+  /** How much of that overspending the remainder took on as spending. */
+  absorbed: number;
   auto_unexpected: number;
   manual_unexpected: number | null;
   spent: number;
@@ -136,7 +138,13 @@ export interface Stats {
   monthly_limit: number | null;
   // 1, 2, 3... come first in that order; 0 means no preference.
   position: number;
+  /** Counted against this category's limit: capped at it when it went over,
+   *  because the excess is spent from the remainder instead. */
   spent: number;
+  /** What the category really cost, before any of it was moved. */
+  actual_spent: number;
+  /** How much of it went to the remainder. 0 when nothing did. */
+  moved_out: number;
 }
 
 export interface BankAccount {
