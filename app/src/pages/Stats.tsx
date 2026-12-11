@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import { getStats, setMonthLimit } from "../services/api/stats.api";
@@ -11,9 +11,14 @@ import PeriodSwitcher from "../components/PeriodSwitcher";
 import { ErrorState, EmptyState, PlanSkeleton } from "../components/StateViews";
 import type { PlanSummary, Stats } from "../types";
 
+// The chart library is only downloaded when this tab is opened, so the rest
+// of the app does not carry it.
+const SpendingChart = lazy(() => import("../components/SpendingChart"));
+
 const tabs = [
-  { label: "Plan", to: "/plan", categories: false },
-  { label: "Categories", to: "/plan?tab=categories", categories: true },
+  { label: "Plan", to: "/plan", view: "plan" },
+  { label: "Categories", to: "/plan?tab=categories", view: "categories" },
+  { label: "Charts", to: "/plan?tab=charts", view: "charts" },
 ];
 
 export default function StatsPage() {
@@ -21,7 +26,9 @@ export default function StatsPage() {
   // The tab lives in the address, so a reload stays where you were and the
   // menu link always opens the plan itself.
   const [params] = useSearchParams();
-  const showCategories = params.get("tab") === "categories";
+  const tab = params.get("tab");
+  const view = tab === "categories" || tab === "charts" ? tab : "plan";
+  const showCategories = view === "categories";
   const [stats, setStats] = useState<Stats[]>([]);
   const [summary, setSummary] = useState<PlanSummary | null>(null);
   // Which category's limit for this month is being edited.
@@ -126,7 +133,7 @@ export default function StatsPage() {
 
         <div className="flex gap-1 p-1 bg-stone-100 rounded-2xl w-fit">
           {tabs.map((tab) => {
-            const active = tab.categories === showCategories;
+            const active = tab.view === view;
             return (
               <Link
                 key={tab.to}
@@ -158,7 +165,7 @@ export default function StatsPage() {
           />
         ) : (
           <>
-            {!showCategories && summary && activeWallet && (
+            {view === "plan" && summary && activeWallet && (
               <BudgetCard
                 key={`${activeWallet}-${year}-${month}`}
                 summary={summary}
@@ -384,6 +391,14 @@ export default function StatsPage() {
                 money={money}
                 onChanged={fetchPlan}
               />
+            )}
+
+            {view === "charts" && (
+              <Suspense
+                fallback={<div className="h-80 bg-white rounded-2xl border border-stone-200 animate-pulse" />}
+              >
+                <SpendingChart categories={stats} money={money} />
+              </Suspense>
             )}
           </>
         )}
